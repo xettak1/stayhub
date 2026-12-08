@@ -263,3 +263,6 @@ report/
 
 # Vercel
 .vercel/
+
+# Local data exports (may contain staff details)
+staff_backup.json
