@@ -4,7 +4,7 @@ import re
 import secrets
 import smtplib
 import time
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from urllib.parse import urlencode, urlparse
 from datetime import datetime
 
@@ -28,8 +28,10 @@ from apps.billing.models import Invoice
 from apps.reservations.models import Reservation, RoomReservation
 from apps.rooms.models import Room, RoomType
 from apps.hotels.models import Hotel
-from apps.reservations import operations as front_desk
-from apps.rooms.availability import bookable_rooms, parse_stay_datetime, room_has_upcoming_bookings
+from apps.reservations.booking import BookingError, availability, lifecycle, payments as booking_payments
+from apps.reservations.booking.dates import Stay
+from apps.reservations.booking.place import place_booking
+from apps.reservations.booking.pricing import nightly_rate
 
 
 Staff = get_user_model()
@@ -45,10 +47,6 @@ def _phone_value(country_code, local_number):
     else:
         value = f"{country_code}{local_number.lstrip('0')}"
     return value if re.fullmatch(r"\+[1-9]\d{7,14}", value) else ""
-
-
-def _ghana_card_valid(value):
-    return bool(re.fullmatch(r"GHA-\d{9}-\d", (value or "").strip().upper()))
 
 
 def _google_redirect_uri(request):
@@ -663,7 +661,6 @@ def _hotel_cards(category="", search=""):
     from django.db.models import Avg, Count, Q
     from django.templatetags.static import static
 
-    from apps.rooms.availability import nightly_rate
 
     hotels = Hotel.objects.annotate(
         rating_avg=Avg("feedbacks__rating"), rating_count=Count("feedbacks", distinct=True),
@@ -741,7 +738,6 @@ def hotel_details(request):
     from django.templatetags.static import static
 
     from apps.feedback.models import Feedback
-    from apps.rooms.availability import nightly_rate
 
     rooms = list(Room.objects.filter(hotel=hotel).exclude(status=Room.RoomStatus.MAINTENANCE).select_related("room_type"))
     prices = [nightly_rate(r) for r in rooms if nightly_rate(r)]
@@ -999,7 +995,7 @@ def reservation_detail(request, reservation_id):
     invoice = Invoice.objects.filter(reservation=reservation).first()
     payments = invoice.payments.order_by("-payment_date") if invoice else []
     rooms = [rr.room for rr in reservation.room_reservations.select_related("room", "room__room_type").all()]
-    nights = max(1, (reservation.check_out.date() - reservation.check_in.date()).days)
+    nights = Stay.of(reservation).nights
 
     can_manage_operations = (
         is_staff
@@ -1010,9 +1006,9 @@ def reservation_detail(request, reservation_id):
     if can_manage_operations and reservation.status in (Reservation.ReservationStatus.PENDING, Reservation.ReservationStatus.CONFIRMED):
         assigned_room_ids = list(Room.objects.filter(room_reservations__resv=reservation).values_list("pk", flat=True))
         available_assignable_rooms = (
-            bookable_rooms(
+            availability.free_rooms(
                 Room.objects.select_related("room_type").filter(hotel_id=reservation.hotel_id),
-                reservation.check_in, reservation.check_out, exclude_reservation=reservation,
+                Stay.of(reservation), exclude=reservation,
             )
             .exclude(pk__in=assigned_room_ids)
             .order_by("room_number")[:50]
@@ -1044,26 +1040,24 @@ def booking_options(request):
       check_out - ISO date/datetime
 
     With dates, only rooms free for that whole stay are returned (see
-    apps.rooms.availability). Without dates every room that is not under
+    apps.reservations.booking.availability). Without dates every room that is not under
     maintenance is listed, since availability cannot be judged yet.
     """
     from django.templatetags.static import static
 
-    from apps.rooms.availability import bookable_rooms, nightly_rate
-
-    hotel_id = request.GET.get("hotel")
-    check_in = parse_stay_datetime(request.GET.get("check_in"))
-    check_out = parse_stay_datetime(request.GET.get("check_out"))
-    if check_in and check_out and check_out <= check_in:
-        return JsonResponse({"detail": "Check-out must be after check-in."}, status=400)
+    try:
+        stay = Stay.parse_optional(request.GET.get("check_in"), request.GET.get("check_out"))
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
 
     rooms = Room.objects.select_related("hotel", "room_type")
+    hotel_id = request.GET.get("hotel")
     if hotel_id:
         try:
             rooms = rooms.filter(hotel_id=int(hotel_id))
         except (TypeError, ValueError):
             return JsonResponse({"detail": "hotel must be a number."}, status=400)
-    rooms = bookable_rooms(rooms, check_in, check_out).order_by("hotel__hotel_name", "price_per_night", "room_number")
+    rooms = availability.free_rooms(rooms, stay).order_by("hotel__hotel_name", "price_per_night", "room_number")
 
     payload = [
         {
@@ -1085,139 +1079,21 @@ def booking_options(request):
         }
         for room in rooms
     ]
-    return JsonResponse({"results": payload, "dates_applied": bool(check_in and check_out)})
+    return JsonResponse({"results": payload, "dates_applied": stay is not None})
 
 
 @require_http_methods(["POST"])
 def create_booking(request):
-    """Create a guest, reservation, and room link in one request."""
+    """Create a guest, reservation, and room link in one request (see booking.place)."""
     try:
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
         return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
-
-    guest_name = (payload.get("guest_name") or "").strip()
-    guest_email = (payload.get("guest_email") or "").strip().lower()
-    guest_phone = (payload.get("guest_phone") or "").strip()
-    id_number = (payload.get("id_number") or "").strip()
-    nationality = (payload.get("nationality") or "").strip()
-    check_in_raw = (payload.get("check_in") or "").strip()
-    check_out_raw = (payload.get("check_out") or "").strip()
-    room_id = payload.get("room_id")
-
-    if not all([guest_name, guest_email, guest_phone, id_number, nationality, check_in_raw, check_out_raw, room_id]):
-        return JsonResponse(
-            {"detail": "guest_name, guest_email, phone, nationality, ID number, room_id, check_in, and check_out are required."},
-            status=400,
-        )
-
-    check_in = parse_stay_datetime(check_in_raw)
-    check_out = parse_stay_datetime(check_out_raw)
-    if check_in is None or check_out is None:
-        return JsonResponse({"detail": "check_in and check_out must be ISO 8601 dates or datetimes."}, status=400)
-
-    if check_out <= check_in:
-        return JsonResponse({"detail": "check_out must be after check_in."}, status=400)
-    if timezone.localdate(check_in) < timezone.localdate():
-        return JsonResponse({"detail": "Check-in cannot be in the past."}, status=400)
-    if nationality.lower() == "ghana" and not _ghana_card_valid(id_number):
-        return JsonResponse({"detail": "Ghana Card PIN must use the format GHA-123456789-0."}, status=400)
-
     try:
-        room = Room.objects.select_related("hotel", "room_type").get(pk=room_id)
-    except Room.DoesNotExist:
-        return JsonResponse({"detail": "Selected room does not exist."}, status=404)
-
-    from apps.rooms.availability import nightly_rate, room_is_free
-
-    if room.status == Room.RoomStatus.MAINTENANCE:
-        return JsonResponse({"detail": "Selected room is under maintenance."}, status=409)
-
-    # An ID document belongs to one guest: refuse instead of crashing on the
-    # unique constraint when it is already on another guest's record.
-    if Guest.objects.filter(id_number=id_number).exclude(guest_email__iexact=guest_email).exists():
-        return JsonResponse(
-            {"detail": "This ID number is already registered to a different email address."},
-            status=409,
-        )
-
-    with transaction.atomic():
-        # Lock the room row and re-check inside the transaction so two
-        # simultaneous bookings cannot both take the same dates.
-        room = Room.objects.select_for_update().select_related("hotel", "room_type").get(pk=room.pk)
-
-        # Retrying "Confirm & Pay" (e.g. after closing the payment page) must
-        # reuse the guest's own unpaid booking rather than being blocked by it.
-        existing = (
-            Reservation.objects.filter(
-                guest__guest_email__iexact=guest_email,
-                status=Reservation.ReservationStatus.PENDING,
-                check_in=check_in,
-                check_out=check_out,
-                room_reservations__room=room,
-            )
-            .select_related("invoice")
-            .first()
-        )
-        if existing is not None and getattr(existing, "invoice", None) is not None:
-            if room_is_free(room, check_in, check_out, exclude_reservation=existing):
-                return _booking_response(existing, existing.invoice, status=200)
-
-        if not room_is_free(room, check_in, check_out):
-            return JsonResponse({"detail": "Selected room is already booked for the chosen dates."}, status=409)
-
-        guest, created = Guest.objects.get_or_create(
-            guest_email=guest_email,
-            defaults={
-                "guest_name": guest_name,
-                "guest_phone": guest_phone,
-                "id_number": id_number,
-                "nationality": nationality,
-            },
-        )
-
-        if not created:
-            # Only the guest themself or staff may change an existing guest's
-            # details; anyone else typing that email only fills in blanks.
-            user = request.user
-            can_overwrite = user.is_authenticated and (
-                (user.email or "").lower() == guest_email
-                or (getattr(user, "role", "") or "").lower() in ("admin", "manager", "receptionist")
-            )
-            changed_fields = []
-            for field, value in (
-                ("guest_name", guest_name),
-                ("guest_phone", guest_phone),
-                ("id_number", id_number),
-                ("nationality", nationality),
-            ):
-                current = getattr(guest, field)
-                if current != value and (can_overwrite or not current):
-                    setattr(guest, field, value)
-                    changed_fields.append(field)
-            if changed_fields:
-                guest.save(update_fields=changed_fields)
-
-        reservation = Reservation.objects.create(
-            guest=guest,
-            hotel=room.hotel,
-            check_in=check_in,
-            check_out=check_out,
-            status=Reservation.ReservationStatus.PENDING,
-        )
-        # The room's own status is NOT changed here: it describes the room
-        # right now, while this booking may be weeks away. Availability for
-        # other dates is decided by apps.rooms.availability.
-        RoomReservation.objects.create(resv=reservation, room=room)
-
-        rate = Decimal(nightly_rate(room))
-        nights = max(1, (timezone.localdate(check_out) - timezone.localdate(check_in)).days)
-        service_fee = Decimal(45)
-        tax = ((rate * nights + service_fee) * Decimal("0.12")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        total_amount = (rate * nights) + service_fee + tax
-        invoice = Invoice.objects.create(hotel=room.hotel, reservation=reservation, total_amount=total_amount)
-
-    return _booking_response(reservation, invoice, status=201)
+        result = place_booking(payload, actor=request.user)
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    return _booking_response(result.reservation, result.invoice, status=201 if result.created else 200)
 
 
 def _booking_response(reservation, invoice, status):
@@ -1625,7 +1501,7 @@ def admin_room_delete(request):
 
     if not is_admin and room.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only delete rooms at your hotel."}, status=403)
-    if room.status == Room.RoomStatus.OCCUPIED or room_has_upcoming_bookings(room):
+    if room.status == Room.RoomStatus.OCCUPIED or availability.has_future_commitments(room):
         return JsonResponse({"detail": f"Room {room.room_number} has a current or upcoming booking and cannot be deleted."}, status=409)
     if Maintenance.objects.filter(room=room).exclude(status__in=(Maintenance.MaintenanceStatus.RESOLVED, Maintenance.MaintenanceStatus.CLOSED)).exists():
         return JsonResponse({"detail": f"Room {room.room_number} has open maintenance tasks. Resolve them first."}, status=409)
@@ -1864,8 +1740,8 @@ def staff_checkin(request):
     if error:
         return error
     try:
-        rooms = front_desk.check_in(reservation)
-    except front_desk.OperationError as exc:
+        rooms = lifecycle.check_in(reservation)
+    except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     numbers = ", ".join(r.room_number for r in rooms)
     return JsonResponse({"detail": f"{reservation.guest.guest_name} checked in to Room {numbers}."})
@@ -1878,8 +1754,8 @@ def staff_checkout(request):
     if error:
         return error
     try:
-        front_desk.check_out(reservation)
-    except front_desk.OperationError as exc:
+        lifecycle.check_out(reservation)
+    except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"{reservation.guest.guest_name} checked out."})
 
@@ -1892,8 +1768,8 @@ def staff_cancel_reservation(request):
         return error
     no_show = bool(reservation._payload.get("no_show"))
     try:
-        front_desk.cancel(reservation, no_show=no_show)
-    except front_desk.OperationError as exc:
+        lifecycle.cancel(reservation, no_show=no_show)
+    except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     label = "marked as a no-show" if no_show else "cancelled"
     return JsonResponse({"detail": f"Reservation #{reservation.pk} {label}."})
@@ -1969,8 +1845,8 @@ def staff_assign_room(request):
     if not reservation._is_global and room.hotel_id != reservation._hotel_id:
         return JsonResponse({"detail": "You can only assign rooms at your hotel."}, status=403)
     try:
-        front_desk.assign_room(reservation, room)
-    except front_desk.OperationError as exc:
+        lifecycle.assign_room(reservation, room)
+    except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"Room {room.room_number} assigned to reservation #{reservation.id}."})
 
@@ -2045,8 +1921,6 @@ def staff_record_payment(request):
     if payload is None:
         return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
 
-    from apps.billing.models import Payment
-
     invoice = (
         Invoice.objects.select_related("reservation", "reservation__guest", "hotel")
         .filter(pk=payload.get("invoice_id"))
@@ -2066,34 +1940,8 @@ def staff_record_payment(request):
         return JsonResponse({"detail": "Amount must be a positive number."}, status=400)
 
     method = (payload.get("method") or "").strip()
-    if method not in dict(Payment.PaymentMethod.choices):
-        return JsonResponse({"detail": "Choose a valid payment method."}, status=400)
-
-    if invoice.status == Invoice.InvoiceStatus.VOID:
-        return JsonResponse({"detail": "Voided invoices cannot receive payments."}, status=409)
-    if invoice.status == Invoice.InvoiceStatus.PAID:
-        return JsonResponse({"detail": f"Invoice #{invoice.pk} is already fully paid."}, status=409)
-
-    balance = invoice.balance_due
-    if amount > balance:
-        return JsonResponse({"detail": f"Amount exceeds the balance of GH₵{balance}."}, status=400)
-
-    Payment.objects.create(
-        hotel=invoice.hotel,
-        invoice=invoice,
-        amount=amount,
-        method=method,
-        status=Payment.PaymentStatus.SUCCESS,
-    )
-    paid = invoice.amount_paid
-    if paid >= invoice.total_amount:
-        invoice.status = Invoice.InvoiceStatus.PAID
-    elif paid > 0:
-        invoice.status = Invoice.InvoiceStatus.PARTIAL
-    invoice.save(update_fields=["status"])
-    # A fully paid invoice confirms its reservation, exactly like a Paystack payment.
-    reservation = invoice.reservation
-    if invoice.status == Invoice.InvoiceStatus.PAID and reservation and reservation.status == Reservation.ReservationStatus.PENDING:
-        reservation.status = Reservation.ReservationStatus.CONFIRMED
-        reservation.save(update_fields=["status"])
+    try:
+        booking_payments.record_desk_payment(invoice, amount, method)
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"GH₵{amount} recorded for Invoice #{invoice.pk}."})

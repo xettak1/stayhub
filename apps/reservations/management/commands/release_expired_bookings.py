@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 
-from apps.reservations.operations import expire_unpaid_holds
-from apps.rooms.availability import hold_minutes
+from apps.reservations.booking.availability import hold_minutes
+from apps.reservations.booking.lifecycle import expire_unpaid_holds
 
 
 class Command(BaseCommand):

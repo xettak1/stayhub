@@ -7,7 +7,6 @@ from urllib.parse import quote
 
 import requests
 from django.conf import settings
-from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -19,7 +18,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.common.mixins import BranchScopedQuerysetMixin
 from apps.reservations.models import Reservation
 from .models import Invoice, Payment
-from .services import checkout_blocker, new_payment_reference, parse_payment_reference, record_paystack_payment
+from apps.reservations.booking import payments as booking_payments
 from .serializers import InvoiceSerializer, PaymentSerializer
 
 
@@ -51,7 +50,7 @@ def _initialize_paystack_transaction(invoice, request, callback_url_name="bookin
 		"email": guest.guest_email,
 		"amount": str(amount_kobo),
 		"currency": "GHS",
-		"reference": new_payment_reference(invoice),
+		"reference": booking_payments.new_reference(invoice),
 		# Build this from the incoming request so localhost, ngrok, staging,
 		# and the eventual production domain all return to the correct host.
 		"callback_url": request.build_absolute_uri(reverse(callback_url_name)),
@@ -129,23 +128,17 @@ def verify_paystack_payment(request, reference):
         payment_recorded = False
         booking_confirmed = False
         room_conflict = False
-        if status == "success":
-            invoice_id, reservation_id = parse_payment_reference(reference)
-            if invoice_id and amount > 0:
-                with transaction.atomic():
-                    # Lock the invoice so a simultaneous webhook delivery
-                    # cannot double-apply the same charge.
-                    invoice = (
-                        Invoice.objects.select_for_update()
-                        .select_related("reservation")
-                        .filter(pk=invoice_id, reservation_id=reservation_id)
-                        .first()
-                    )
-                    if invoice is not None:
-                        outcome = record_paystack_payment(invoice, reference, amount, data)
-                        booking_confirmed = outcome["confirmed"]
-                        room_conflict = outcome["conflict"]
-                        payment_recorded = True
+        if status == "success" and amount > 0:
+            invoice_id, reservation_id = booking_payments.parse_reference(reference)
+            if invoice_id and Invoice.objects.filter(pk=invoice_id, reservation_id=reservation_id).exists():
+                outcome = booking_payments.apply_payment(
+                    invoice_id, amount, Payment.PaymentMethod.PAYSTACK,
+                    reference=reference, provider_response=data,
+                )
+                if outcome is not None:
+                    payment_recorded = True
+                    booking_confirmed = outcome.confirmed
+                    room_conflict = outcome.conflict
 
         if status == "success" and not payment_recorded:
             return JsonResponse({"detail": "Payment could not be matched to an invoice."}, status=400)
@@ -196,7 +189,7 @@ def create_paystack_checkout(request):
 		mobile_money = {"phone": phone, "provider": provider}
 
 	invoice = get_object_or_404(Invoice.objects.select_related("reservation", "reservation__guest"), pk=invoice_id)
-	blocker = checkout_blocker(invoice)
+	blocker = booking_payments.checkout_blocker(invoice)
 	if blocker:
 		return JsonResponse({"detail": blocker}, status=409)
 
@@ -256,16 +249,15 @@ def paystack_webhook(request):
 	if event != "charge.success" or not reference:
 		return HttpResponse(status=200)
 
-	payment_data = data.get("metadata", {}) if isinstance(data.get("metadata", {}), dict) else {}
+	metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
 	# Fall back to the reference when metadata is missing.
-	invoice_id = payment_data.get("invoice_id") or parse_payment_reference(reference)[0]
+	invoice_id = metadata.get("invoice_id") or booking_payments.parse_reference(reference)[0]
 	amount = Decimal(str(data.get("amount", 0))) / Decimal("100")
-
-	with transaction.atomic():
-		invoice = Invoice.objects.select_for_update().select_related("reservation").filter(pk=invoice_id).first()
-		if invoice is None:
-			return HttpResponse(status=200)
-		record_paystack_payment(invoice, reference, amount, data)
+	if invoice_id and amount > 0:
+		booking_payments.apply_payment(
+			invoice_id, amount, Payment.PaymentMethod.PAYSTACK,
+			reference=reference, provider_response=data,
+		)
 
 	return HttpResponse(status=200)
 

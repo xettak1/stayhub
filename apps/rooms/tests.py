@@ -13,9 +13,11 @@ from apps.accounts.models import Staff
 from apps.billing.models import Invoice
 from apps.guests.models import Guest
 from apps.hotels.models import Hotel
-from apps.reservations import operations as front_desk
+from apps.billing.models import Payment
+from apps.reservations.booking import BookingError, availability, lifecycle
+from apps.reservations.booking import payments as booking_payments
+from apps.reservations.booking.dates import Stay
 from apps.reservations.models import Reservation, RoomReservation
-from apps.rooms.availability import bookable_rooms, booked_room_ids, room_is_free
 from apps.rooms.models import Maintenance, Room, RoomType
 
 S = Reservation.ReservationStatus
@@ -58,39 +60,39 @@ class RoomTestBase(TestCase):
 class AvailabilityTests(RoomTestBase):
     def test_confirmed_and_checked_in_bookings_block_overlapping_dates(self):
         self.reserve(self.room, day(10), day(12), S.CONFIRMED)
-        self.assertFalse(room_is_free(self.room, day(11), day(13)))
-        self.assertTrue(room_is_free(self.room, day(20), day(21)))
+        self.assertFalse(availability.is_free(self.room, Stay(day(11), day(13))))
+        self.assertTrue(availability.is_free(self.room, Stay(day(20), day(21))))
 
     def test_back_to_back_stays_do_not_overlap(self):
         self.reserve(self.room, day(10), day(12, hour=11), S.CONFIRMED)
-        self.assertTrue(room_is_free(self.room, day(12, hour=14), day(14)))
+        self.assertTrue(availability.is_free(self.room, Stay(day(12, hour=14), day(14))))
 
     def test_cancelled_and_no_show_release_the_room(self):
         self.reserve(self.room, day(10), day(12), S.CANCELLED)
         self.reserve(self.room, day(10), day(12), S.NO_SHOW)
-        self.assertTrue(room_is_free(self.room, day(10), day(12)))
+        self.assertTrue(availability.is_free(self.room, Stay(day(10), day(12))))
 
     @override_settings(BOOKING_HOLD_MINUTES=30)
     def test_unpaid_pending_holds_expire(self):
         fresh = self.reserve(self.room, day(10), day(12), S.PENDING)
-        self.assertFalse(room_is_free(self.room, day(10), day(12)))
+        self.assertFalse(availability.is_free(self.room, Stay(day(10), day(12))))
         Reservation.objects.filter(pk=fresh.pk).update(booking_date=timezone.now() - timedelta(minutes=31))
-        self.assertTrue(room_is_free(self.room, day(10), day(12)))
+        self.assertTrue(availability.is_free(self.room, Stay(day(10), day(12))))
 
     @override_settings(BOOKING_HOLD_MINUTES=30)
     def test_part_paid_pending_keeps_blocking(self):
         resv = self.reserve(self.room, day(10), day(12), S.PENDING, booked_minutes_ago=120)
         Invoice.objects.create(reservation=resv, hotel=self.hotel, total_amount=200, status=Invoice.InvoiceStatus.PARTIAL)
-        self.assertFalse(room_is_free(self.room, day(10), day(12)))
+        self.assertFalse(availability.is_free(self.room, Stay(day(10), day(12))))
 
     def test_overstaying_checked_in_guest_still_blocks(self):
         self.reserve(self.room, day(-3), day(-1), S.CHECKED_IN)  # planned check-out has passed
-        self.assertIn(self.room.pk, booked_room_ids(day(0), day(1)))
+        self.assertIn(self.room.pk, availability.taken_room_ids(Stay(day(0), day(1))))
 
     def test_maintenance_rooms_are_never_bookable(self):
         self.room.status = Room.RoomStatus.MAINTENANCE
         self.room.save()
-        self.assertNotIn(self.room, bookable_rooms(Room.objects.all(), day(1), day(2)))
+        self.assertNotIn(self.room, availability.free_rooms(Room.objects.all(), Stay(day(1), day(2))))
 
 
 class BookingEndpointTests(RoomTestBase):
@@ -137,27 +139,27 @@ class BookingEndpointTests(RoomTestBase):
 class FrontDeskTests(RoomTestBase):
     def test_pending_reservation_cannot_check_in(self):
         resv = self.reserve(self.room, day(0, hour=0), day(2), S.PENDING)
-        with self.assertRaisesMessage(front_desk.OperationError, "pending payment"):
-            front_desk.check_in(resv)
+        with self.assertRaisesMessage(BookingError, "pending payment"):
+            lifecycle.check_in(resv)
 
     def test_check_in_marks_every_room_occupied(self):
         second = Room.objects.create(hotel=self.hotel, room_number="102", housekeeping_status="INSPECTED")
         resv = self.reserve(self.room, day(0, hour=0), day(2), S.CONFIRMED)
         RoomReservation.objects.create(resv=resv, room=second)
-        front_desk.check_in(resv)
+        lifecycle.check_in(resv)
         self.assertEqual(set(Room.objects.filter(reservation=resv).values_list("status", flat=True)), {"OCCUPIED"})
 
     def test_cannot_check_in_before_arrival_date(self):
         resv = self.reserve(self.room, day(3), day(5), S.CONFIRMED)
-        with self.assertRaisesMessage(front_desk.OperationError, "Check-in opens"):
-            front_desk.check_in(resv)
+        with self.assertRaisesMessage(BookingError, "Check-in opens"):
+            lifecycle.check_in(resv)
 
     def test_check_out_requires_settled_invoice(self):
         resv = self.reserve(self.room, day(0, hour=0), day(2), S.CONFIRMED)
         Invoice.objects.create(reservation=resv, hotel=self.hotel, total_amount=200)
-        front_desk.check_in(resv)
-        with self.assertRaisesMessage(front_desk.OperationError, "outstanding"):
-            front_desk.check_out(resv)
+        lifecycle.check_in(resv)
+        with self.assertRaisesMessage(BookingError, "outstanding"):
+            lifecycle.check_out(resv)
 
     def test_cancel_voids_unpaid_invoice_and_frees_dates(self):
         resv = self.reserve(self.room, day(3), day(5), S.PENDING)
@@ -167,13 +169,13 @@ class FrontDeskTests(RoomTestBase):
         self.assertEqual(response.status_code, 200)
         invoice.refresh_from_db()
         self.assertEqual(invoice.status, Invoice.InvoiceStatus.VOID)
-        self.assertTrue(room_is_free(self.room, day(3), day(5)))
+        self.assertTrue(availability.is_free(self.room, Stay(day(3), day(5))))
 
     def test_assign_refuses_room_booked_for_same_dates(self):
         self.reserve(self.room, day(3), day(5), S.CONFIRMED)
         other = Reservation.objects.create(guest=self.guest, hotel=self.hotel, check_in=day(4), check_out=day(6), status=S.CONFIRMED)
-        with self.assertRaisesMessage(front_desk.OperationError, "already booked"):
-            front_desk.assign_room(other, self.room)
+        with self.assertRaisesMessage(BookingError, "already booked"):
+            lifecycle.assign_room(other, self.room)
 
     def test_recorded_full_payment_confirms_reservation(self):
         resv = self.reserve(self.room, day(3), day(5), S.PENDING)
@@ -204,11 +206,11 @@ class MaintenanceSyncTests(RoomTestBase):
 
     def test_occupied_room_is_flagged_after_checkout(self):
         resv = self.reserve(self.room, day(0, hour=0), day(2), S.CONFIRMED)
-        front_desk.check_in(resv)
+        lifecycle.check_in(resv)
         Maintenance.objects.create(room=self.room, issue="Broken lamp")
         self.room.refresh_from_db()
         self.assertEqual(self.room.status, Room.RoomStatus.OCCUPIED)  # guest not displaced
-        front_desk.check_out(resv)
+        lifecycle.check_out(resv)
         self.room.refresh_from_db()
         self.assertEqual(self.room.status, Room.RoomStatus.MAINTENANCE)
 
@@ -279,11 +281,11 @@ class BookingAndPaymentTests(RoomTestBase):
                              content_type="application/json")
 
     def pay(self, invoice, reference=None, amount=None):
-        from apps.billing.services import new_payment_reference, record_paystack_payment
-
-        invoice = Invoice.objects.select_related("reservation").get(pk=invoice.pk)
-        return record_paystack_payment(invoice, reference or new_payment_reference(invoice),
-                                       invoice.balance_due if amount is None else amount, {})
+        invoice = Invoice.objects.get(pk=invoice.pk)
+        return booking_payments.apply_payment(
+            invoice.pk, invoice.balance_due if amount is None else amount, Payment.PaymentMethod.PAYSTACK,
+            reference=reference or booking_payments.new_reference(invoice), provider_response={},
+        )
 
     def test_retrying_a_booking_reuses_the_guests_own_hold(self):
         first = self.book()
@@ -315,13 +317,11 @@ class BookingAndPaymentTests(RoomTestBase):
         self.assertEqual(Decimal(response.json()["invoice"]["total_amount"]), Decimal("554.40"))
 
     def test_payment_references_are_unique_per_attempt(self):
-        from apps.billing.services import new_payment_reference, parse_payment_reference
-
         resv = self.reserve(self.room, day(5), day(7), S.PENDING)
         invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"))
-        first, second = new_payment_reference(invoice), new_payment_reference(invoice)
+        first, second = booking_payments.new_reference(invoice), booking_payments.new_reference(invoice)
         self.assertNotEqual(first, second)
-        self.assertEqual(parse_payment_reference(first), (invoice.pk, resv.pk))
+        self.assertEqual(booking_payments.parse_reference(first), (invoice.pk, resv.pk))
 
     def test_late_payment_never_double_books(self):
         late = self.reserve(self.room, day(5), day(7), S.PENDING, booked_minutes_ago=45)
@@ -330,12 +330,10 @@ class BookingAndPaymentTests(RoomTestBase):
         self.reserve(self.room, day(5), day(7), S.CONFIRMED)
         manager = self.staff("manager")
 
-        from apps.billing.services import checkout_blocker
-
-        self.assertIn("booked by someone else", checkout_blocker(late_invoice))
+        self.assertIn("booked by someone else", booking_payments.checkout_blocker(late_invoice))
         outcome = self.pay(late_invoice)  # e.g. a payment page opened before the hold lapsed
         late.refresh_from_db()
-        self.assertTrue(outcome["conflict"])
+        self.assertTrue(outcome.conflict)
         self.assertEqual(late.status, S.PENDING)
         self.assertTrue(manager.notifications.exists())
 
@@ -346,17 +344,58 @@ class BookingAndPaymentTests(RoomTestBase):
         self.pay(invoice, reference="inv-ref-1", amount=Decimal("100"))  # webhook + browser callback
         resv.refresh_from_db()
         invoice.refresh_from_db()
-        self.assertTrue(outcome["confirmed"])
+        self.assertTrue(outcome.confirmed)
         self.assertEqual(resv.status, S.CONFIRMED)
         self.assertEqual(invoice.amount_paid, Decimal("100"))
 
     def test_cancelled_booking_cannot_start_checkout(self):
-        from apps.billing.services import checkout_blocker
-
         resv = self.reserve(self.room, day(5), day(7), S.CANCELLED)
         invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"),
                                          status=Invoice.InvoiceStatus.VOID)
-        self.assertIsNotNone(checkout_blocker(invoice))
+        self.assertIsNotNone(booking_payments.checkout_blocker(invoice))
         response = Client().post(reverse("paystack_checkout"), data=json.dumps({"invoice_id": invoice.pk}),
                                  content_type="application/json")
         self.assertEqual(response.status_code, 409)
+
+
+class BookingPackageUnitTests(RoomTestBase):
+    """The rules introduced or unified by the booking package."""
+
+    def test_quote_matches_page_maths(self):
+        from apps.reservations.booking.pricing import Quote
+
+        quote = Quote(rate=Decimal("150"), nights=3)
+        self.assertEqual((quote.subtotal, quote.tax, quote.total), (Decimal("450"), Decimal("59.40"), Decimal("554.40")))
+
+    def test_nights_count_calendar_days_with_a_minimum_of_one(self):
+        self.assertEqual(Stay(day(1, hour=14), day(3, hour=11)).nights, 2)
+        self.assertEqual(Stay(day(1, hour=9), day(1, hour=18)).nights, 1)
+
+    def test_stay_parse_rejects_bad_input(self):
+        for raw_in, raw_out in (("nope", "2030-01-02"), ("2030-01-05", "2030-01-02")):
+            with self.assertRaises(BookingError):
+                Stay.parse(raw_in, raw_out)
+
+    def test_failed_payments_do_not_count_as_paid(self):
+        resv = self.reserve(self.room, day(5), day(7), S.PENDING)
+        invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"))
+        Payment.objects.create(invoice=invoice, amount=Decimal("100"), method=Payment.PaymentMethod.CARD,
+                               status=Payment.PaymentStatus.FAILED)
+        self.assertEqual(invoice.balance_due, Decimal("100"))
+
+    def test_desk_payment_follows_the_same_confirmation_rule(self):
+        late = self.reserve(self.room, day(5), day(7), S.PENDING, booked_minutes_ago=45)
+        invoice = Invoice.objects.create(hotel=self.hotel, reservation=late, total_amount=Decimal("100"))
+        self.reserve(self.room, day(5), day(7), S.CONFIRMED)  # room went to someone else
+        outcome = booking_payments.record_desk_payment(invoice, Decimal("100"), Payment.PaymentMethod.CASH)
+        late.refresh_from_db()
+        self.assertTrue(outcome.conflict)
+        self.assertEqual(late.status, S.PENDING)
+
+    def test_desk_payment_rejects_overpayment_and_bad_method(self):
+        resv = self.reserve(self.room, day(5), day(7), S.PENDING)
+        invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"))
+        with self.assertRaisesMessage(BookingError, "exceeds the balance"):
+            booking_payments.record_desk_payment(invoice, Decimal("150"), Payment.PaymentMethod.CASH)
+        with self.assertRaisesMessage(BookingError, "valid payment method"):
+            booking_payments.record_desk_payment(invoice, Decimal("50"), "Barter")

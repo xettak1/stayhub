@@ -49,15 +49,17 @@ class ReservationSerializer(serializers.ModelSerializer):
         read_only_fields = ("booking_date", "status", "actual_check_in", "actual_check_out")
 
     def validate(self, attrs):
-        from apps.rooms.availability import room_is_free
+        from .booking import availability
+        from .booking.dates import Stay
 
         check_in = attrs.get("check_in", getattr(self.instance, "check_in", None))
         check_out = attrs.get("check_out", getattr(self.instance, "check_out", None))
         if check_in and check_out and check_out <= check_in:
             raise serializers.ValidationError({"check_out": "Check-out must be after check-in."})
         if self.instance is not None and ("check_in" in attrs or "check_out" in attrs):
+            stay = Stay(check_in, check_out)
             for link in self.instance.room_reservations.select_related("room"):
-                if not room_is_free(link.room, check_in, check_out, exclude_reservation=self.instance):
+                if not availability.is_free(link.room, stay, exclude=self.instance):
                     raise serializers.ValidationError(
                         {"check_in": f"Room {link.room.room_number} is already booked for the new dates."}
                     )

@@ -4,7 +4,7 @@ JSON endpoints used by the mobile app.
 Authentication is the staff session (same as the web dashboards). Every
 state-changing endpoint checks the caller's role and limits them to
 their own hotel; only admins and superusers act across hotels. The
-front-desk rules themselves live in apps.reservations.operations so the
+front-desk rules themselves live in apps.reservations.booking so the
 mobile app and the web dashboard always behave identically.
 """
 
@@ -14,9 +14,10 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from apps.notifications.models import Notification
-from apps.reservations import operations as front_desk
+from apps.reservations.booking import BookingError, availability, lifecycle
+from apps.reservations.booking.dates import Stay
+from apps.reservations.booking.pricing import nightly_rate
 from apps.reservations.models import Reservation
-from apps.rooms.availability import bookable_rooms, nightly_rate, parse_stay_datetime
 from apps.rooms.models import Room
 
 
@@ -49,12 +50,14 @@ def _json_body(request):
 @require_http_methods(["GET"])
 def mobile_rooms(request):
     """Public list of bookable rooms; pass check_in/check_out to filter by dates."""
-    check_in = parse_stay_datetime(request.GET.get("check_in"))
-    check_out = parse_stay_datetime(request.GET.get("check_out"))
+    try:
+        stay = Stay.parse_optional(request.GET.get("check_in"), request.GET.get("check_out"))
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
     rooms = Room.objects.select_related("hotel", "room_type")
     if request.GET.get("hotel", "").isdigit():
         rooms = rooms.filter(hotel_id=int(request.GET["hotel"]))
-    rooms = bookable_rooms(rooms, check_in, check_out).order_by("hotel__hotel_name", "room_number")
+    rooms = availability.free_rooms(rooms, stay).order_by("hotel__hotel_name", "room_number")
     data = [
         {
             "id": room.id,
@@ -98,9 +101,9 @@ def mobile_checkin(request):
             room = Room.objects.filter(pk=room_id, hotel_id=reservation.hotel_id).first()
             if room is None:
                 return JsonResponse({"detail": "Invalid room for this reservation's hotel."}, status=404)
-            front_desk.assign_room(reservation, room)
-        rooms = front_desk.check_in(reservation)
-    except front_desk.OperationError as exc:
+            lifecycle.assign_room(reservation, room)
+        rooms = lifecycle.check_in(reservation)
+    except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
 
     return JsonResponse({
@@ -122,8 +125,8 @@ def mobile_checkout(request):
     if error:
         return error
     try:
-        front_desk.check_out(reservation)
-    except front_desk.OperationError as exc:
+        lifecycle.check_out(reservation)
+    except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": "Checked out successfully."})
 

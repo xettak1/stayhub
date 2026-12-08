@@ -46,9 +46,9 @@ class Invoice(models.Model):
     # ── Computed helpers (no extra DB column needed) ─────────
     @property
     def amount_paid(self):
-        """Sum of all payments made against this invoice."""
+        """Sum of the successful payments made against this invoice."""
         return (
-            self.payments.aggregate(total=models.Sum("amount"))["total"] or 0
+            self.payments.filter(status="success").aggregate(total=models.Sum("amount"))["total"] or 0
         )
 
     @property

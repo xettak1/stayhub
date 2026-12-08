@@ -43,7 +43,7 @@ class RoomSerializer(serializers.ModelSerializer):
         extra_kwargs = {"hotel": {"required": False}}
 
     def get_effective_price_per_night(self, room):
-        from .availability import nightly_rate
+        from apps.reservations.booking.pricing import nightly_rate
 
         return str(nightly_rate(room))
 

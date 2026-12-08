@@ -335,7 +335,7 @@ GOOGLE_OAUTH_REDIRECT_URIS = [
 ADMIN_SIGNUP_KEY = config("ADMIN_SIGNUP_KEY", default="")
 
 # How long an unpaid (Pending) booking holds its room before the room
-# becomes bookable again. See apps/rooms/availability.py.
+# becomes bookable again. See apps/reservations/booking/availability.py.
 BOOKING_HOLD_MINUTES = config("BOOKING_HOLD_MINUTES", default=30, cast=int)
 
 

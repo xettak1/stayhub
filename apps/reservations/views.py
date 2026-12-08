@@ -5,7 +5,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.common.mixins import BranchScopedQuerysetMixin, PinToUserHotelMixin
 from apps.common.permissions import OperationsStaffCanWrite
 
-from . import operations as front_desk
+from .booking import BookingError, lifecycle
 from .models import Reservation, RoomReservation
 from .serializers import ReservationSerializer, RoomReservationSerializer
 
@@ -37,12 +37,13 @@ class RoomReservationViewSet(BranchScopedQuerysetMixin, ModelViewSet):
 		if not getattr(user, "is_superuser", False) and reservation.hotel_id != user.hotel_id:
 			raise ValidationError({"resv": "You can only manage reservations at your hotel."})
 		try:
-			front_desk.assign_room(reservation, room)
-		except front_desk.OperationError as exc:
+			lifecycle.assign_room(reservation, room)
+		except BookingError as exc:
 			raise ValidationError({"detail": exc.message})
 		serializer.instance = RoomReservation.objects.get(resv=reservation, room=room)
 
 	def perform_destroy(self, instance):
-		if instance.resv.status == Reservation.ReservationStatus.CHECKED_IN:
-			raise ValidationError({"detail": "Check the guest out before removing their room."})
-		instance.delete()
+		try:
+			lifecycle.unassign_room(instance)
+		except BookingError as exc:
+			raise ValidationError({"detail": exc.message})
