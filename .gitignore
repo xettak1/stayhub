@@ -266,3 +266,6 @@ report/
 
 # Local data exports (may contain staff details)
 staff_backup.json
+
+# Node dependencies (root Vite tooling)
+/node_modules/
