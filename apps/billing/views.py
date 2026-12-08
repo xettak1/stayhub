@@ -19,6 +19,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.common.mixins import BranchScopedQuerysetMixin
 from apps.reservations.models import Reservation
 from .models import Invoice, Payment
+from .services import checkout_blocker, new_payment_reference, parse_payment_reference, record_paystack_payment
 from .serializers import InvoiceSerializer, PaymentSerializer
 
 
@@ -50,7 +51,7 @@ def _initialize_paystack_transaction(invoice, request, callback_url_name="bookin
 		"email": guest.guest_email,
 		"amount": str(amount_kobo),
 		"currency": "GHS",
-		"reference": f"inv-{invoice.id}-{invoice.reservation_id}",
+		"reference": new_payment_reference(invoice),
 		# Build this from the incoming request so localhost, ngrok, staging,
 		# and the eventual production domain all return to the correct host.
 		"callback_url": request.build_absolute_uri(reverse(callback_url_name)),
@@ -126,48 +127,24 @@ def verify_paystack_payment(request, reference):
         # whatever was charged and recompute the invoice status from the total
         # amount paid, exactly like the webhook does.
         payment_recorded = False
+        booking_confirmed = False
+        room_conflict = False
         if status == "success":
-            reference_parts = reference.split("-")
-            if len(reference_parts) == 3 and reference_parts[0] == "inv":
-                invoice = Invoice.objects.select_related("reservation").filter(
-                    pk=reference_parts[1], reservation_id=reference_parts[2]
-                ).first()
-                if invoice and amount > 0:
-                    with transaction.atomic():
-                        # Lock the invoice so a simultaneous webhook delivery
-                        # cannot double-apply the same charge.
-                        invoice = (
-                            Invoice.objects.select_for_update()
-                            .select_related("reservation")
-                            .get(pk=invoice.pk)
-                        )
-                        Payment.objects.update_or_create(
-                            provider_reference=reference,
-                            defaults={
-                                "invoice": invoice,
-                                "hotel": invoice.hotel,
-                                "amount": amount,
-                                "method": Payment.PaymentMethod.PAYSTACK,
-                                "status": Payment.PaymentStatus.SUCCESS,
-                                "provider_response": data,
-                            },
-                        )
-                        paid_total = invoice.amount_paid
-                        if paid_total >= invoice.total_amount:
-                            invoice.status = Invoice.InvoiceStatus.PAID
-                        elif paid_total > 0:
-                            invoice.status = Invoice.InvoiceStatus.PARTIAL
-                        invoice.save(update_fields=["status"])
-                        # Confirm the reservation once the invoice is fully
-                        # paid (PENDING -> CONFIRMED only, so a cancelled or
-                        # checked-in reservation is never resurrected).
-                        if (
-                            invoice.status == Invoice.InvoiceStatus.PAID
-                            and invoice.reservation
-                            and invoice.reservation.status == Reservation.ReservationStatus.PENDING
-                        ):
-                            invoice.reservation.status = Reservation.ReservationStatus.CONFIRMED
-                            invoice.reservation.save(update_fields=["status"])
+            invoice_id, reservation_id = parse_payment_reference(reference)
+            if invoice_id and amount > 0:
+                with transaction.atomic():
+                    # Lock the invoice so a simultaneous webhook delivery
+                    # cannot double-apply the same charge.
+                    invoice = (
+                        Invoice.objects.select_for_update()
+                        .select_related("reservation")
+                        .filter(pk=invoice_id, reservation_id=reservation_id)
+                        .first()
+                    )
+                    if invoice is not None:
+                        outcome = record_paystack_payment(invoice, reference, amount, data)
+                        booking_confirmed = outcome["confirmed"]
+                        room_conflict = outcome["conflict"]
                         payment_recorded = True
 
         if status == "success" and not payment_recorded:
@@ -180,6 +157,8 @@ def verify_paystack_payment(request, reference):
             "amount": str(amount),
             "paid_at": paid_at,
             "gateway_response": payment_data.get("gateway_response"),
+            "booking_confirmed": booking_confirmed,
+            "room_conflict": room_conflict,
         })
     except requests.RequestException as exc:
         return JsonResponse({"detail": f"Unable to verify payment: {exc}"}, status=503)
@@ -217,6 +196,9 @@ def create_paystack_checkout(request):
 		mobile_money = {"phone": phone, "provider": provider}
 
 	invoice = get_object_or_404(Invoice.objects.select_related("reservation", "reservation__guest"), pk=invoice_id)
+	blocker = checkout_blocker(invoice)
+	if blocker:
+		return JsonResponse({"detail": blocker}, status=409)
 
 	# Walk-in mobile money bookings must stay within the staff member's own hotel.
 	role = (request.user.role or "").lower() if request.user.is_authenticated else ""
@@ -275,46 +257,15 @@ def paystack_webhook(request):
 		return HttpResponse(status=200)
 
 	payment_data = data.get("metadata", {}) if isinstance(data.get("metadata", {}), dict) else {}
-	invoice_id = payment_data.get("invoice_id")
+	# Fall back to the reference when metadata is missing.
+	invoice_id = payment_data.get("invoice_id") or parse_payment_reference(reference)[0]
 	amount = Decimal(str(data.get("amount", 0))) / Decimal("100")
 
 	with transaction.atomic():
 		invoice = Invoice.objects.select_for_update().select_related("reservation").filter(pk=invoice_id).first()
 		if invoice is None:
 			return HttpResponse(status=200)
-		payment, created = Payment.objects.get_or_create(
-			provider_reference=reference,
-			defaults={
-				"invoice": invoice,
-				"hotel": invoice.hotel,
-				"amount": amount,
-				"method": Payment.PaymentMethod.PAYSTACK,
-				"status": Payment.PaymentStatus.SUCCESS,
-				"provider_response": data,
-			},
-		)
-		if not created:
-			payment.invoice = invoice
-			payment.hotel = invoice.hotel
-			payment.amount = amount
-			payment.method = Payment.PaymentMethod.PAYSTACK
-			payment.status = Payment.PaymentStatus.SUCCESS
-			payment.provider_response = data
-			payment.save(update_fields=["invoice", "hotel", "amount", "method", "status", "provider_response"])
-
-		paid_total = invoice.amount_paid
-		if paid_total >= invoice.total_amount:
-			invoice.status = Invoice.InvoiceStatus.PAID
-		elif paid_total > 0:
-			invoice.status = Invoice.InvoiceStatus.PARTIAL
-		invoice.save(update_fields=["status"])
-
-		# Confirm the reservation once the invoice is fully paid.
-		if invoice.status == Invoice.InvoiceStatus.PAID and invoice.reservation:
-			reservation = invoice.reservation
-			if reservation.status == Reservation.ReservationStatus.PENDING:
-				reservation.status = Reservation.ReservationStatus.CONFIRMED
-				reservation.save(update_fields=["status"])
+		record_paystack_payment(invoice, reference, amount, data)
 
 	return HttpResponse(status=200)
 

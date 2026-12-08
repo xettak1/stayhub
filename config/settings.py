@@ -139,6 +139,8 @@ if DATABASE_URL:
             "PORT": str(_db.port or 5432),
             "OPTIONS": _db_options,
             "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", default=0, cast=int),
+            # Required with transaction-mode poolers (Supabase port 6543, PgBouncer).
+            "DISABLE_SERVER_SIDE_CURSORS": True,
         }
     }
 elif DB_ENGINE in {"postgres", "postgresql"}:
@@ -219,6 +221,32 @@ STORAGES = {
     },
 }
 
+# -- Uploaded media on S3 (AWS S3 or any S3-compatible store) ---------
+# Setting AWS_STORAGE_BUCKET_NAME switches uploads (hotel images,
+# profile pictures) from the local media/ folder to the bucket. Needed on
+# Vercel, whose filesystem is read-only and wiped between requests.
+AWS_STORAGE_BUCKET_NAME = config("AWS_STORAGE_BUCKET_NAME", default="")
+if AWS_STORAGE_BUCKET_NAME:
+    AWS_ACCESS_KEY_ID = config("AWS_ACCESS_KEY_ID", default="")
+    AWS_SECRET_ACCESS_KEY = config("AWS_SECRET_ACCESS_KEY", default="")
+    AWS_S3_REGION_NAME = config("AWS_S3_REGION_NAME", default="us-east-1")
+    # Only for S3-compatible providers (e.g. Supabase Storage); empty for AWS.
+    AWS_S3_ENDPOINT_URL = config("AWS_S3_ENDPOINT_URL", default="") or None
+    # Public URL host for files, e.g. a CloudFront domain. Empty = bucket URL.
+    AWS_S3_CUSTOM_DOMAIN = config("AWS_S3_CUSTOM_DOMAIN", default="") or None
+    AWS_S3_SIGNATURE_VERSION = "s3v4"
+    AWS_S3_ADDRESSING_STYLE = "virtual"  # region-specific bucket URLs
+    AWS_S3_FILE_OVERWRITE = False
+    # Public-read files give permanent image URLs; set AWS_QUERYSTRING_AUTH=1
+    # for a private bucket with signed, expiring URLs instead.
+    AWS_QUERYSTRING_AUTH = config("AWS_QUERYSTRING_AUTH", default=False, cast=bool)
+    AWS_DEFAULT_ACL = None  # the bucket policy controls access
+    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
+    AWS_LOCATION = config("AWS_LOCATION", default="media")
+    STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
+    if AWS_S3_CUSTOM_DOMAIN:
+        MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/{AWS_LOCATION}/"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -238,7 +266,7 @@ CORS_ALLOWED_ORIGINS = [
 ]
 CORS_ALLOW_ALL_ORIGINS = True
 
-# ── Base URL ────────────────────────────────────────────────────
+# â”€â”€ Base URL â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Set BASE_URL in .env to the public origin of your deployment
 # (e.g. https://your-tunnel.devtunnels.ms or https://your-domain.com).
 # Changing this ONE value re-points Paystack (return + webhook),

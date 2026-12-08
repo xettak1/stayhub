@@ -260,3 +260,103 @@ class MobileAndApiSecurityTests(RoomTestBase):
         response = client.post("/api/reservations/room-reservations/", {"resv": other.id, "room": self.room.id})
         self.assertEqual(response.status_code, 400)
         self.assertIn("already booked", response.content.decode())
+
+
+class BookingAndPaymentTests(RoomTestBase):
+    """Regression tests for the booking → payment flow."""
+
+    def booking_payload(self, **overrides):
+        payload = {
+            "guest_name": "New Guest", "guest_email": "new@x.test", "guest_phone": "+233241234567",
+            "id_number": "P-NEW", "nationality": "Nigeria", "room_id": self.room.id,
+            "check_in": day(5).isoformat(), "check_out": day(7).isoformat(),
+        }
+        payload.update(overrides)
+        return payload
+
+    def book(self, **overrides):
+        return Client().post(reverse("create_booking"), data=json.dumps(self.booking_payload(**overrides)),
+                             content_type="application/json")
+
+    def pay(self, invoice, reference=None, amount=None):
+        from apps.billing.services import new_payment_reference, record_paystack_payment
+
+        invoice = Invoice.objects.select_related("reservation").get(pk=invoice.pk)
+        return record_paystack_payment(invoice, reference or new_payment_reference(invoice),
+                                       invoice.balance_due if amount is None else amount, {})
+
+    def test_retrying_a_booking_reuses_the_guests_own_hold(self):
+        first = self.book()
+        self.assertEqual(first.status_code, 201)
+        retry = self.book()
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.json()["reservation"]["id"], first.json()["reservation"]["id"])
+        self.assertEqual(Reservation.objects.filter(guest__guest_email="new@x.test").count(), 1)
+
+    def test_someone_else_cannot_overwrite_a_guests_details(self):
+        self.guest.guest_phone = "+233200000000"
+        self.guest.save()
+        response = self.book(guest_email=self.guest.guest_email, guest_name="Impostor",
+                             guest_phone="+233249999999", id_number=self.guest.id_number)
+        self.assertEqual(response.status_code, 201)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.guest_name, "G")
+        self.assertEqual(self.guest.guest_phone, "+233200000000")
+
+    def test_id_number_of_another_guest_is_refused_not_a_crash(self):
+        response = self.book(id_number=self.guest.id_number)
+        self.assertEqual(response.status_code, 409)
+
+    def test_invoice_total_matches_the_booking_page_rounding(self):
+        RoomType.objects.filter(pk=self.room_type.pk).update(price_per_night="150.00")
+        Room.objects.filter(pk=self.room.pk).update(price_per_night="150.00")
+        response = self.book(check_in=day(5).date().isoformat(), check_out=day(8).date().isoformat())
+        # 3 nights × 150 + 45 fee = 495; 12% tax = 59.40; total 554.40
+        self.assertEqual(Decimal(response.json()["invoice"]["total_amount"]), Decimal("554.40"))
+
+    def test_payment_references_are_unique_per_attempt(self):
+        from apps.billing.services import new_payment_reference, parse_payment_reference
+
+        resv = self.reserve(self.room, day(5), day(7), S.PENDING)
+        invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"))
+        first, second = new_payment_reference(invoice), new_payment_reference(invoice)
+        self.assertNotEqual(first, second)
+        self.assertEqual(parse_payment_reference(first), (invoice.pk, resv.pk))
+
+    def test_late_payment_never_double_books(self):
+        late = self.reserve(self.room, day(5), day(7), S.PENDING, booked_minutes_ago=45)
+        late_invoice = Invoice.objects.create(hotel=self.hotel, reservation=late, total_amount=Decimal("100"))
+        # Hold expired, so another guest booked and paid for the same room.
+        self.reserve(self.room, day(5), day(7), S.CONFIRMED)
+        manager = self.staff("manager")
+
+        from apps.billing.services import checkout_blocker
+
+        self.assertIn("booked by someone else", checkout_blocker(late_invoice))
+        outcome = self.pay(late_invoice)  # e.g. a payment page opened before the hold lapsed
+        late.refresh_from_db()
+        self.assertTrue(outcome["conflict"])
+        self.assertEqual(late.status, S.PENDING)
+        self.assertTrue(manager.notifications.exists())
+
+    def test_payment_within_hold_confirms_and_duplicate_delivery_is_idempotent(self):
+        resv = self.reserve(self.room, day(5), day(7), S.PENDING)
+        invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"))
+        outcome = self.pay(invoice, reference="inv-ref-1")
+        self.pay(invoice, reference="inv-ref-1", amount=Decimal("100"))  # webhook + browser callback
+        resv.refresh_from_db()
+        invoice.refresh_from_db()
+        self.assertTrue(outcome["confirmed"])
+        self.assertEqual(resv.status, S.CONFIRMED)
+        self.assertEqual(invoice.amount_paid, Decimal("100"))
+
+    def test_cancelled_booking_cannot_start_checkout(self):
+        from apps.billing.services import checkout_blocker
+
+        resv = self.reserve(self.room, day(5), day(7), S.CANCELLED)
+        invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"),
+                                         status=Invoice.InvoiceStatus.VOID)
+        self.assertIsNotNone(checkout_blocker(invoice))
+        response = Client().post(reverse("paystack_checkout"), data=json.dumps({"invoice_id": invoice.pk}),
+                                 content_type="application/json")
+        self.assertEqual(response.status_code, 409)

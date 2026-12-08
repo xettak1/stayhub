@@ -4,7 +4,7 @@ import re
 import secrets
 import smtplib
 import time
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import urlencode, urlparse
 from datetime import datetime
 
@@ -1133,14 +1133,40 @@ def create_booking(request):
     if room.status == Room.RoomStatus.MAINTENANCE:
         return JsonResponse({"detail": "Selected room is under maintenance."}, status=409)
 
+    # An ID document belongs to one guest: refuse instead of crashing on the
+    # unique constraint when it is already on another guest's record.
+    if Guest.objects.filter(id_number=id_number).exclude(guest_email__iexact=guest_email).exists():
+        return JsonResponse(
+            {"detail": "This ID number is already registered to a different email address."},
+            status=409,
+        )
+
     with transaction.atomic():
         # Lock the room row and re-check inside the transaction so two
         # simultaneous bookings cannot both take the same dates.
         room = Room.objects.select_for_update().select_related("hotel", "room_type").get(pk=room.pk)
+
+        # Retrying "Confirm & Pay" (e.g. after closing the payment page) must
+        # reuse the guest's own unpaid booking rather than being blocked by it.
+        existing = (
+            Reservation.objects.filter(
+                guest__guest_email__iexact=guest_email,
+                status=Reservation.ReservationStatus.PENDING,
+                check_in=check_in,
+                check_out=check_out,
+                room_reservations__room=room,
+            )
+            .select_related("invoice")
+            .first()
+        )
+        if existing is not None and getattr(existing, "invoice", None) is not None:
+            if room_is_free(room, check_in, check_out, exclude_reservation=existing):
+                return _booking_response(existing, existing.invoice, status=200)
+
         if not room_is_free(room, check_in, check_out):
             return JsonResponse({"detail": "Selected room is already booked for the chosen dates."}, status=409)
 
-        guest, _ = Guest.objects.get_or_create(
+        guest, created = Guest.objects.get_or_create(
             guest_email=guest_email,
             defaults={
                 "guest_name": guest_name,
@@ -1150,21 +1176,27 @@ def create_booking(request):
             },
         )
 
-        changed_fields = []
-        if guest.guest_name != guest_name:
-            guest.guest_name = guest_name
-            changed_fields.append("guest_name")
-        if guest.guest_phone != guest_phone:
-            guest.guest_phone = guest_phone
-            changed_fields.append("guest_phone")
-        if guest.id_number != id_number:
-            guest.id_number = id_number
-            changed_fields.append("id_number")
-        if guest.nationality != nationality:
-            guest.nationality = nationality
-            changed_fields.append("nationality")
-        if changed_fields:
-            guest.save(update_fields=changed_fields)
+        if not created:
+            # Only the guest themself or staff may change an existing guest's
+            # details; anyone else typing that email only fills in blanks.
+            user = request.user
+            can_overwrite = user.is_authenticated and (
+                (user.email or "").lower() == guest_email
+                or (getattr(user, "role", "") or "").lower() in ("admin", "manager", "receptionist")
+            )
+            changed_fields = []
+            for field, value in (
+                ("guest_name", guest_name),
+                ("guest_phone", guest_phone),
+                ("id_number", id_number),
+                ("nationality", nationality),
+            ):
+                current = getattr(guest, field)
+                if current != value and (can_overwrite or not current):
+                    setattr(guest, field, value)
+                    changed_fields.append(field)
+            if changed_fields:
+                guest.save(update_fields=changed_fields)
 
         reservation = Reservation.objects.create(
             guest=guest,
@@ -1179,12 +1211,16 @@ def create_booking(request):
         RoomReservation.objects.create(resv=reservation, room=room)
 
         rate = Decimal(nightly_rate(room))
-        nights = max(1, (check_out.date() - check_in.date()).days)
+        nights = max(1, (timezone.localdate(check_out) - timezone.localdate(check_in)).days)
         service_fee = Decimal(45)
-        tax = round((rate * nights + service_fee) * Decimal("0.12"), 2)
+        tax = ((rate * nights + service_fee) * Decimal("0.12")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         total_amount = (rate * nights) + service_fee + tax
         invoice = Invoice.objects.create(hotel=room.hotel, reservation=reservation, total_amount=total_amount)
 
+    return _booking_response(reservation, invoice, status=201)
+
+
+def _booking_response(reservation, invoice, status):
     return JsonResponse(
         {
             "detail": "Booking created successfully.",
@@ -1200,7 +1236,7 @@ def create_booking(request):
                 "status": invoice.status,
             },
         },
-        status=201,
+        status=status,
     )
 
 

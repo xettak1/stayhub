@@ -424,7 +424,7 @@
 
     function formatCurrency(value) {
         const amount = Number(value || 0);
-        return 'GH₵' + amount.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        return 'GH₵' + amount.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 });
     }
 
     function formatDate(dateStr) {
@@ -514,7 +514,8 @@
         const roomRate = Number(room?.room_type?.price_per_night || 0);
         const base = roomRate * nights;
         const serviceFee = room ? 45 : 0;
-        const tax = room ? Math.round((base + serviceFee) * 0.12) : 0;
+        // Same rounding as the server invoice (to the pesewa).
+        const tax = room ? Math.round((base + serviceFee) * 12) / 100 : 0;
         const total = base + serviceFee + tax;
 
         document.getElementById('summary-subtotal').textContent = formatCurrency(base);
