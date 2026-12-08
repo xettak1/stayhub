@@ -29,6 +29,14 @@ from rest_framework.exceptions import PermissionDenied
 MANAGER_ROLES = {"admin", "manager"}
 
 
+def is_global_user(user):
+    """Only superusers and admins work across hotels; everyone else is branch-scoped."""
+    return bool(
+        getattr(user, "is_superuser", False)
+        or (getattr(user, "role", "") or "").lower() == "admin"
+    )
+
+
 class BranchScopedQuerysetMixin:
     """
     Restricts querysets to the current user's assigned hotel.
@@ -47,8 +55,8 @@ class BranchScopedQuerysetMixin:
         if not user or not user.is_authenticated:
             return qs.none()
 
-        # Superusers see everything.
-        if getattr(user, "is_superuser", False):
+        # Superusers and admins see everything.
+        if is_global_user(user):
             return qs
 
         # All staff must be assigned to a hotel.
@@ -62,3 +70,26 @@ class BranchScopedQuerysetMixin:
             return qs
         filter_key = {self.branch_field: hotel_id}
         return qs.filter(**filter_key)
+
+class PinToUserHotelMixin:
+    """On create/update, force the object's hotel to the user's own hotel.
+
+    Superusers may set any hotel. Combine with BranchScopedQuerysetMixin,
+    which already hides other hotels' rows from reads and updates.
+    """
+
+    hotel_field = "hotel"
+
+    def _hotel_kwargs(self):
+        user = self.request.user
+        if getattr(user, "is_superuser", False):
+            return {}
+        if user.hotel_id is None:
+            raise PermissionDenied("You are not assigned to a hotel.")
+        return {self.hotel_field: user.hotel}
+
+    def perform_create(self, serializer):
+        serializer.save(**self._hotel_kwargs())
+
+    def perform_update(self, serializer):
+        serializer.save(**self._hotel_kwargs())

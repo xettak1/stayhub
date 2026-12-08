@@ -1,60 +1,55 @@
-from django.core.management.base import BaseCommand
+import os
+import re
+
 from django.conf import settings
-from apps.rooms.models import Room, RoomImage
-import os, re
+from django.core.management.base import BaseCommand
+
+from apps.rooms.models import Room
+
+
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".svg")
+ROOM_ID_PATTERNS = (re.compile(r"photo_(\d+)_"), re.compile(r"room_(\d+)"))
 
 
 class Command(BaseCommand):
-    help = 'Import images from frontend/static/frontend/rooms/ as RoomImage records. Filenames should include room id like photo_<roomid>_...'
+    help = (
+        "Set Room.image from files in frontend/static/frontend/rooms/. "
+        "File names must contain the room id, e.g. photo_12_front.jpg or room_12.png. "
+        "Rooms that already have an image are skipped unless --overwrite is given."
+    )
 
-    def handle(self, *args, **options):
-        static_dir = os.path.join(settings.BASE_DIR, 'frontend', 'static', 'frontend', 'rooms')
+    def add_arguments(self, parser):
+        parser.add_argument("--overwrite", action="store_true", help="Replace images already set on rooms.")
+
+    def handle(self, *args, overwrite=False, **options):
+        static_dir = os.path.join(settings.BASE_DIR, "frontend", "static", "frontend", "rooms")
         if not os.path.isdir(static_dir):
-            self.stderr.write(f'Rooms static directory not found: {static_dir}')
+            self.stderr.write(f"Rooms static directory not found: {static_dir}")
             return
 
-        files = sorted(os.listdir(static_dir))
-        created = 0
-        skipped = 0
-        for fname in files:
-            if fname.startswith('.'):
+        updated = skipped = 0
+        for fname in sorted(os.listdir(static_dir)):
+            if fname.startswith(".") or not fname.lower().endswith(IMAGE_EXTENSIONS):
                 continue
-            lower = fname.lower()
-            if not (lower.endswith('.jpg') or lower.endswith('.jpeg') or lower.endswith('.png') or lower.endswith('.svg')):
-                continue
-            m = re.match(r'photo_(\d+)_', fname)
-            if not m:
-                # try room_<id> pattern
-                m2 = re.match(r'room_(\d+)', fname)
-                if m2:
-                    room_id = int(m2.group(1))
-                else:
-                    self.stdout.write(f'Skipping file without room id in name: {fname}')
-                    skipped += 1
-                    continue
-            else:
-                room_id = int(m.group(1))
-
-            try:
-                room = Room.objects.get(pk=room_id)
-            except Room.DoesNotExist:
-                self.stdout.write(f'No Room with id={room_id} for file {fname}; skipping')
+            match = next((m for m in (p.match(fname) for p in ROOM_ID_PATTERNS) if m), None)
+            if match is None:
+                self.stdout.write(f"Skipping file without room id in name: {fname}")
                 skipped += 1
                 continue
 
-            file_path = f'frontend/rooms/{fname}'
-            if RoomImage.objects.filter(file_path=file_path, room=room).exists():
-                self.stdout.write(f'Image already exists for room {room_id}: {fname}')
+            room = Room.objects.filter(pk=int(match.group(1))).first()
+            if room is None:
+                self.stdout.write(f"No room with id={match.group(1)} for {fname}; skipping")
+                skipped += 1
+                continue
+            if room.image and not overwrite:
+                self.stdout.write(f"Room {room.pk} already has an image; skipping {fname}")
                 skipped += 1
                 continue
 
-            # compute order as next available
-            from django.db.models import Max
-            max_order = RoomImage.objects.filter(room=room).aggregate(Max('order'))['order__max'] or 0
-            order = max_order + 1
+            room.image = f"frontend/rooms/{fname}"
+            room.save(update_fields=["image"])
+            self.stdout.write(f"Room {room.pk} ({room.room_number}) image set to {fname}")
+            updated += 1
 
-            RoomImage.objects.create(room=room, file_path=file_path, order=order)
-            self.stdout.write(f'Added image for room {room_id}: {fname} (order={order})')
-            created += 1
-
-        self.stdout.write(self.style.SUCCESS(f'Done. Created: {created}, Skipped: {skipped}'))
+        self.stdout.write(self.style.SUCCESS(f"Done. Updated: {updated}, Skipped: {skipped}"))

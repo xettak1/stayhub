@@ -1,7 +1,7 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.viewsets import ModelViewSet
 
-from apps.common.mixins import BranchScopedQuerysetMixin, MANAGER_ROLES
+from apps.common.mixins import BranchScopedQuerysetMixin, is_global_user
 
 from .models import Guest
 from .serializers import GuestSerializer
@@ -19,8 +19,7 @@ class GuestViewSet(BranchScopedQuerysetMixin, ModelViewSet):
 		user = self.request.user
 		if not user or not user.is_authenticated:
 			return qs.none()
-		role = (user.role or "").lower()
-		if role in MANAGER_ROLES:
+		if is_global_user(user):
 			return qs
 		hotel_id = user.hotel_id
 		if hotel_id is None:

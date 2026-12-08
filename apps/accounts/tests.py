@@ -222,17 +222,18 @@ class BranchScopedAPIAccessTests(TestCase):
 
     # ── Manager can see across branches ────────────────────
 
-    def test_manager_a_can_see_hotel_b_reservations(self):
+    def test_manager_a_cannot_see_hotel_b_reservations(self):
         data = self._get(self.manager_a, "/api/reservations/reservations/")
         ids = [r["id"] for r in data]
         self.assertIn(self.reservation_a.id, ids)
-        # Manager sees all (unless scoped by ?scope=)
-        self.assertIn(self.reservation_b.id, ids)
+        # Managers are limited to their own hotel; only admins work across hotels.
+        self.assertNotIn(self.reservation_b.id, ids)
 
-    def test_manager_a_can_see_hotel_b_rooms(self):
+    def test_manager_a_cannot_see_hotel_b_rooms(self):
         data = self._get(self.manager_a, "/api/rooms/rooms/")
         ids = [r["id"] for r in data]
-        self.assertIn(self.room_b.id, ids)
+        self.assertIn(self.room_a.id, ids)
+        self.assertNotIn(self.room_b.id, ids)
 
     # ── Admin can see across branches ──────────────────────
 

@@ -45,113 +45,43 @@
         </div>
     </section>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8" id="stay-grid">
-        <div class="card group" data-stay-card data-category="RESORT" data-price="250" data-rating="4.9">
-            <div class="relative h-72 w-full overflow-hidden">
-                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{% static 'frontend/img/7113f748cb477fa2fec71cdca34d7400.jpg' %}" alt="La Palm Royal Beach Hotel" loading="lazy">
+        {% for hotel in hotels %}
+        <div class="card group" data-stay-card data-category="{{ hotel.category }}" data-price="{{ hotel.price_from|default:0|floatformat:0 }}" data-rating="{{ hotel.rating|default:0|floatformat:1 }}">
+            <a href="{% url 'hotel_details' %}?hotel={{ hotel.id }}" class="block relative h-72 w-full overflow-hidden" tabindex="-1" aria-hidden="true">
+                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{{ hotel.image }}" alt="" {% if forloop.counter > 3 %}loading="lazy"{% endif %} decoding="async">
                 <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
+                {% if hotel.rating %}
                 <div class="card-glass absolute top-4 right-4 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/30">
                     <span class="material-symbols-outlined text-secondary-container text-[18px]" style="font-variation-settings: 'FILL' 1;">star</span>
-                    <span class="text-white font-label-md text-label-md">4.9</span>
+                    <span class="text-white font-label-md text-label-md">{{ hotel.rating }}</span>
                 </div>
-                <span class="absolute top-4 left-4 badge badge-primary text-[10px]">RESORT</span>
-            </div>
+                {% endif %}
+                <span class="absolute top-4 left-4 badge badge-primary text-[10px]">{{ hotel.category_label|upper }}</span>
+            </a>
             <div class="card-body">
-                <div class="flex justify-between items-start mb-2">
-                    <h3 class="font-headline-md text-headline-md text-on-surface">La Palm Royal Beach Hotel</h3>
-                    <div class="flex items-baseline gap-1"><span class="text-primary font-bold text-headline-md">GH₵250</span><span class="text-on-surface-variant text-label-sm font-label-sm">/night</span></div>
+                <div class="flex justify-between items-start gap-3 mb-2">
+                    <h3 class="font-headline-md text-headline-md text-on-surface">{{ hotel.name }}</h3>
+                    {% if hotel.price_from %}
+                    <div class="flex flex-col items-end shrink-0"><span class="text-label-sm text-on-surface-variant">from</span><span class="text-primary font-bold text-headline-md leading-none">GH₵{{ hotel.price_from|floatformat:"0g" }}</span></div>
+                    {% endif %}
                 </div>
-                <p class="flex items-center gap-1 text-on-surface-variant mb-6"><span class="material-symbols-outlined text-[18px]">location_on</span><span class="text-body-md font-body-md">Liberation Road, Accra</span></p>
-                <div class="flex items-center justify-between">
-                    <div class="flex gap-2">
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">wifi</span></div>
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">pool</span></div>
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">fitness_center</span></div>
-                    </div>
-                    <a href="{% url 'hotel_details' %}?hotel=1" class="btn btn-primary btn-sm">View Hotel</a>
+                <p class="flex items-center gap-1 text-on-surface-variant mb-6"><span class="material-symbols-outlined text-[18px]">location_on</span><span class="text-body-md font-body-md">{{ hotel.address }}</span></p>
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-label-sm text-on-surface-variant">{{ hotel.room_count }} room{{ hotel.room_count|pluralize }}{% if hotel.rating_count %} · {{ hotel.rating_count }} review{{ hotel.rating_count|pluralize }}{% endif %}</span>
+                    <a href="{% url 'hotel_details' %}?hotel={{ hotel.id }}" class="btn btn-primary btn-sm">View hotel</a>
                 </div>
             </div>
         </div>
-        <div class="card group" data-stay-card data-category="HOTEL" data-price="400" data-rating="4.7">
-            <div class="relative h-72 w-full overflow-hidden">
-                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{% static 'frontend/img/d903519e676e485832027f1ced40bc7b.jpg' %}" alt="Kempinski Hotel Gold Coast City" loading="lazy">
-                <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-                <div class="card-glass absolute top-4 right-4 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/30">
-                    <span class="material-symbols-outlined text-secondary-container text-[18px]" style="font-variation-settings: 'FILL' 1;">star</span>
-                    <span class="text-white font-label-md text-label-md">4.7</span>
-                </div>
-                <span class="absolute top-4 left-4 badge badge-primary text-[10px]">HOTEL</span>
-            </div>
-            <div class="card-body">
-                <div class="flex justify-between items-start mb-2">
-                    <h3 class="font-headline-md text-headline-md text-on-surface">Kempinski Hotel Gold Coast City</h3>
-                    <div class="flex items-baseline gap-1"><span class="text-primary font-bold text-headline-md">GH₵400</span><span class="text-on-surface-variant text-label-sm font-label-sm">/night</span></div>
-                </div>
-                <p class="flex items-center gap-1 text-on-surface-variant mb-6"><span class="material-symbols-outlined text-[18px]">location_on</span><span class="text-body-md font-body-md">Gamel Abdul Nasser Avenue, Accra</span></p>
-                <div class="flex items-center justify-between">
-                    <div class="flex gap-2">
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">restaurant</span></div>
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">spa</span></div>
-                    </div>
-                    <a href="{% url 'hotel_details' %}?hotel=2" class="btn btn-primary btn-sm">View Hotel</a>
-                </div>
-            </div>
-        </div>
-        <div class="card group" data-stay-card data-category="RESORT" data-price="350" data-rating="4.5">
-            <div class="relative h-72 w-full overflow-hidden">
-                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{% static 'frontend/img/0958f6955f4703f8ee177b4f3d3be348.jpg' %}" alt="Royal Senchi Resort" loading="lazy">
-                <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-                <div class="card-glass absolute top-4 right-4 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/30">
-                    <span class="material-symbols-outlined text-secondary-container text-[18px]" style="font-variation-settings: 'FILL' 1;">star</span>
-                    <span class="text-white font-label-md text-label-md">4.5</span>
-                </div>
-                <span class="absolute top-4 left-4 badge badge-primary text-[10px]">RESORT</span>
-            </div>
-            <div class="card-body">
-                <div class="flex justify-between items-start mb-2">
-                    <h3 class="font-headline-md text-headline-md text-on-surface">Royal Senchi Resort</h3>
-                    <div class="flex items-baseline gap-1"><span class="text-primary font-bold text-headline-md">GH₵350</span><span class="text-on-surface-variant text-label-sm font-label-sm">/night</span></div>
-                </div>
-                <p class="flex items-center gap-1 text-on-surface-variant mb-6"><span class="material-symbols-outlined text-[18px]">location_on</span><span class="text-body-md font-body-md">Senchi, Eastern Region</span></p>
-                <div class="flex items-center justify-between">
-                    <div class="flex gap-2">
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">fitness_center</span></div>
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">cabin</span></div>
-                    </div>
-                    <a href="{% url 'hotel_details' %}?hotel=3" class="btn btn-primary btn-sm">View Hotel</a>
-                </div>
-            </div>
-        </div>
-        <div class="card group lg:col-span-1" data-stay-card data-category="RESORT" data-price="250" data-rating="5.0">
-            <div class="relative h-72 w-full overflow-hidden">
-                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{% static 'frontend/img/961517923804f2e48a85a5c1ac83e837.jpg' %}" alt="Busua Beach Resort" loading="lazy">
-                <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-                <div class="card-glass absolute top-4 right-4 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/30">
-                    <span class="material-symbols-outlined text-secondary-container text-[18px]" style="font-variation-settings: 'FILL' 1;">star</span>
-                    <span class="text-white font-label-md text-label-md">5.0</span>
-                </div>
-            </div>
-            <div class="card-body">
-                <div class="flex justify-between items-start mb-2">
-                    <h3 class="font-headline-md text-headline-md text-on-surface">Busua Beach Resort</h3>
-                    <div class="flex items-baseline gap-1"><span class="text-primary font-bold text-headline-md">GH₵250</span><span class="text-on-surface-variant text-label-sm font-label-sm">/night</span></div>
-                </div>
-                <p class="flex items-center gap-1 text-on-surface-variant mb-6"><span class="material-symbols-outlined text-[18px]">location_on</span><span class="text-body-md font-body-md">Busua, Western Region</span></p>
-                <div class="flex items-center justify-between">
-                    <div class="flex gap-2">
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">concierge</span></div>
-                        <div class="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary-container"><span class="material-symbols-outlined text-[20px]">beach_access</span></div>
-                    </div>
-                    <a href="{% url 'hotel_details' %}?hotel=4" class="btn btn-primary btn-sm">View Hotel</a>
-                </div>
-            </div>
-        </div>
+        {% empty %}
+        <p class="col-span-full rounded-2xl bg-surface-container p-8 text-center text-on-surface-variant">No stays matched your search. Try another category or location.</p>
+        {% endfor %}
         {% if not user.is_authenticated %}<div class="card-glass rounded-[24px] p-8 border border-white/40 shadow-sm flex flex-col justify-center items-center text-center lg:col-span-2">
             <div class="w-16 h-16 bg-primary-fixed-dim rounded-full flex items-center justify-center mb-4">
                 <span class="material-symbols-outlined text-primary text-3xl">loyalty</span>
             </div>
-            <h4 class="font-headline-lg text-headline-lg text-primary mb-2">StayHub Rewards</h4>
-            <p class="text-on-surface-variant max-w-md mx-auto font-body-lg text-body-lg mb-6">Join our exclusive members club to unlock 15% off your first booking at any Ghanaian hotel.</p>
-            <a href="{% url 'create_account' %}" class="btn btn-primary btn-lg rounded-full">Join for Free</a>
+            <h4 class="font-headline-lg text-headline-lg text-primary mb-2">Keep your trips in one place</h4>
+            <p class="text-on-surface-variant max-w-md mx-auto font-body-lg text-body-lg mb-6">Create a free account to see your bookings, payment status and receipts any time.</p>
+            <a href="{% url 'create_account' %}" class="btn btn-primary btn-lg rounded-full">Create account</a>
         </div>{% endif %}
     </div>
 </main>

@@ -557,10 +557,10 @@
                     class="relative text-left overflow-hidden rounded-xl border-2 transition-all duration-300 cursor-pointer
                     ${isSelected ? 'border-primary ring-2 ring-primary/20' : 'border-outline-variant hover:border-primary/50'}">
                     <div class="aspect-[16/9] relative overflow-hidden ${imgSrc ? '' : 'bg-gradient-to-br from-primary-container/20 to-secondary-container/30'}">
-                        ${imgSrc ? `<img src="${imgSrc}" alt="Room ${room.room_number}" class="absolute inset-0 w-full h-full object-cover" />` : ''}
+                        ${imgSrc ? `<img loading="lazy" decoding="async" src="${imgSrc}" alt="Room ${room.room_number}" class="absolute inset-0 w-full h-full object-cover" />` : ''}
                         <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
                         <div class="absolute top-3 left-3">
-                            <span class="badge badge-primary text-[10px]">${room.room_type?.type_name || 'Room'}</span>
+                            <span class="badge badge-primary text-[10px]">${escapeHtml(room.room_type?.type_name || 'Room')}</span>
                         </div>
                         ${isSelected ? '<div class="absolute top-3 right-3 bg-primary text-white p-1.5 rounded-full"><span class="material-symbols-outlined" style="font-size: 16px;">check_circle</span></div>' : ''}
                     </div>
@@ -568,17 +568,14 @@
                         <div class="flex justify-between items-start mb-1">
                             <div>
                                 <p class="font-label-md text-label-md text-on-surface font-bold">Room ${room.room_number}</p>
-                                <p class="text-xs text-on-surface-variant">${room.hotel?.hotel_name || 'StayHub Hotel'}${room.floor ? ' • Floor ' + room.floor : ''}</p>
+                                <p class="text-xs text-on-surface-variant">${escapeHtml(room.hotel?.hotel_name || 'StayHub Hotel')}${room.floor ? ' • Floor ' + room.floor : ''}</p>
                             </div>
                             <div class="text-right">
                                 <p class="font-headline-md text-headline-md text-primary font-bold">${formatCurrency(price)}</p>
                                 <p class="text-xs text-on-surface-variant">/night</p>
                             </div>
                         </div>
-                        <div class="flex items-center gap-2 mt-2 text-xs text-on-surface-variant">
-                            <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size: 14px;">bed</span> 1 Bed</span>
-                            <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size: 14px;">square_foot</span> 40m²</span>
-                        </div>
+                        ${room.room_type?.description ? `<p class="mt-2 text-xs text-on-surface-variant line-clamp-2">${escapeHtml(room.room_type.description)}</p>` : ''}
                     </div>
                 </button>
             `;
@@ -591,6 +588,10 @@
                 updateSummary();
             });
         });
+    }
+
+    function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
     async function loadRooms() {

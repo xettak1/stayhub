@@ -118,8 +118,30 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
+# DATABASE_URL (e.g. from Neon or Vercel Postgres) takes priority:
+#   postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require
+# Otherwise the DB_* variables below are used.
+DATABASE_URL = config("DATABASE_URL", default="")
 DB_ENGINE = config("DB_ENGINE", default="sqlite").lower()
-if DB_ENGINE in {"postgres", "postgresql"}:
+if DATABASE_URL:
+    from urllib.parse import parse_qsl, unquote, urlparse
+
+    _db = urlparse(DATABASE_URL)
+    _db_options = dict(parse_qsl(_db.query))
+    _db_options.setdefault("sslmode", config("DB_SSLMODE", default="require"))
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": unquote(_db.path.lstrip("/")),
+            "USER": unquote(_db.username or ""),
+            "PASSWORD": unquote(_db.password or ""),
+            "HOST": _db.hostname or "",
+            "PORT": str(_db.port or 5432),
+            "OPTIONS": _db_options,
+            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", default=0, cast=int),
+        }
+    }
+elif DB_ENGINE in {"postgres", "postgresql"}:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -184,6 +206,10 @@ MEDIA_ROOT = BASE_DIR / "media"
 # The "default" entry keeps Django's standard FileSystemStorage for media
 # uploads (profile pictures, hotel/room images). Without it, Django 4.2+
 # raises InvalidStorageError on every FileField save.
+# On serverless hosts (Vercel) there is no collectstatic step at runtime,
+# so WhiteNoise serves files straight from STATICFILES_DIRS.
+WHITENOISE_USE_FINDERS = config("WHITENOISE_USE_FINDERS", default=bool(config("VERCEL", default="")), cast=bool)
+
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -231,6 +257,13 @@ CSRF_TRUSTED_ORIGINS = [
     if origin.strip()
 ]
 
+# Behind Vercel's (or any) HTTPS proxy: trust its scheme header and keep
+# cookies HTTPS-only whenever DEBUG is off.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 BREVO_API_KEY = config("BREVO_API_KEY", default="")
 BREVO_SMS_SENDER = config("BREVO_SMS_SENDER", default="StayHub")
 
@@ -272,5 +305,9 @@ GOOGLE_OAUTH_REDIRECT_URIS = [
     if value.strip()
 ]
 ADMIN_SIGNUP_KEY = config("ADMIN_SIGNUP_KEY", default="")
+
+# How long an unpaid (Pending) booking holds its room before the room
+# becomes bookable again. See apps/rooms/availability.py.
+BOOKING_HOLD_MINUTES = config("BOOKING_HOLD_MINUTES", default=30, cast=int)
 
 

@@ -38,10 +38,25 @@
         </div>
         {% if can_manage_operations %}
         <div class="flex flex-wrap gap-3">
-            {% if reservation.status == 'Pending' or reservation.status == 'Confirmed' %}
+            {% if reservation.status == 'Confirmed' %}
             <button class="btn btn-primary" id="btn-checkin" onclick="checkInReservation()">
                 <span class="material-symbols-outlined">login</span>
                 Check In
+            </button>
+            {% elif reservation.status == 'Pending' %}
+            <button class="btn btn-primary" disabled title="Payment must be completed before check-in">
+                <span class="material-symbols-outlined">hourglass_top</span>
+                Awaiting payment
+            </button>
+            {% endif %}
+            {% if reservation.status == 'Pending' or reservation.status == 'Confirmed' %}
+            <button class="btn btn-outline" id="btn-noshow" onclick="markNoShow()">
+                <span class="material-symbols-outlined">person_off</span>
+                No-show
+            </button>
+            <button class="btn btn-outline text-error" id="btn-cancel" onclick="cancelReservation()">
+                <span class="material-symbols-outlined">cancel</span>
+                Cancel booking
             </button>
             {% endif %}
             {% if reservation.status == 'Checked_In' %}
@@ -284,30 +299,37 @@
     document.addEventListener('click', resetLogoutTimer);
     resetLogoutTimer();
 
-    function runStaffAction(urlName, label, buttonId) {
+    function runStaffAction(url, label, buttonId, extra) {
         var btn = document.getElementById(buttonId);
         var feedback = document.getElementById('staff-action-feedback');
         if (!btn) return;
+        var original = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = '<span class="material-symbols-outlined animate-spin" style="font-size:18px;">progress_activity</span> ' + label + '...';
-        var xhr = new XMLHttpRequest();
-        xhr.open('POST', urlName, true);
-        xhr.setRequestHeader('Content-Type', 'application/json');
-        xhr.setRequestHeader('X-CSRFToken', StayHub.getCookie('csrftoken'));
-        xhr.onload = function() {
-            var data = JSON.parse(xhr.responseText);
-            if (xhr.status >= 400) { throw new Error(data.detail || label + ' failed.'); }
-            if (window.StayHub) StayHub.Toast.success(data.detail);
-            window.setTimeout(function() { window.location.reload(); }, 800);
-        };
-        xhr.onerror = function() {
-            feedback.textContent = label + ' failed.';
-            feedback.className = 'text-sm mb-4 text-error';
-            if (window.StayHub) StayHub.Toast.error(label + ' failed.');
-            btn.disabled = false;
-            btn.innerHTML = '<span class="material-symbols-outlined">' + (buttonId === 'btn-checkin' ? 'login' : 'logout') + '</span> ' + (buttonId === 'btn-checkin' ? 'Check In' : 'Check Out');
-        };
-        xhr.send(JSON.stringify({ reservation_id: reservationId }));
+        var body = Object.assign({ reservation_id: reservationId }, extra || {});
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': StayHub.getCookie('csrftoken') },
+            body: JSON.stringify(body),
+        })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (data) {
+                    if (!r.ok) throw new Error(data.detail || label + ' failed.');
+                    return data;
+                });
+            })
+            .then(function (data) {
+                if (window.StayHub) StayHub.Toast.success(data.detail);
+                window.setTimeout(function () { window.location.reload(); }, 800);
+            })
+            .catch(function (err) {
+                // Show the server's reason (e.g. "Room 201 is not ready yet") instead of failing silently.
+                feedback.textContent = err.message;
+                feedback.className = 'text-sm mb-4 text-error';
+                if (window.StayHub) StayHub.Toast.error(err.message);
+                btn.disabled = false;
+                btn.innerHTML = original;
+            });
     }
 
     function checkInReservation() {
@@ -315,6 +337,14 @@
     }
     function checkOutReservation() {
         runStaffAction('{% url "staff_checkout" %}', 'Checking out', 'btn-checkout');
+    }
+    function cancelReservation() {
+        if (!window.confirm('Cancel this booking? Its room(s) will become bookable again.')) return;
+        runStaffAction('{% url "staff_cancel_reservation" %}', 'Cancelling', 'btn-cancel');
+    }
+    function markNoShow() {
+        if (!window.confirm('Mark this guest as a no-show? Its room(s) will become bookable again.')) return;
+        runStaffAction('{% url "staff_cancel_reservation" %}', 'Updating', 'btn-noshow', { no_show: true });
     }
 
     function assignSelectedRoom() {

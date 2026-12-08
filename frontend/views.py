@@ -28,6 +28,8 @@ from apps.billing.models import Invoice
 from apps.reservations.models import Reservation, RoomReservation
 from apps.rooms.models import Room, RoomType
 from apps.hotels.models import Hotel
+from apps.reservations import operations as front_desk
+from apps.rooms.availability import bookable_rooms, parse_stay_datetime, room_has_upcoming_bookings
 
 
 Staff = get_user_model()
@@ -35,8 +37,9 @@ logger = logging.getLogger(__name__)
 
 
 def _phone_value(country_code, local_number):
-    country_code = (country_code or "+233").strip()
-    local_number = (local_number or "").strip()
+    # Accept numbers as people type them: "24 123 4567", "024-123-4567", "(024) 123.4567".
+    country_code = re.sub(r"[\s\-().]", "", country_code or "+233")
+    local_number = re.sub(r"[\s\-().]", "", local_number or "")
     if local_number.startswith("+"):
         value = local_number
     else:
@@ -637,7 +640,61 @@ def guest_home(request):
             return redirect("manager_dashboard" if role in ("admin", "manager") else f"{role}_dashboard")
     name = request.user.get_full_name().strip() if request.user.is_authenticated else "Guest"
     name = name or (request.user.staff_name if request.user.is_authenticated else "Guest")
-    return render(request, "frontend/guest_home.html", {"display_name": name})
+    hotels = _hotel_cards()
+    # Feature the best-rated stays first, then those with the most rooms.
+    featured = sorted(hotels, key=lambda h: (h["rating"] or 0, h["room_count"]), reverse=True)[:3]
+    return render(request, "frontend/guest_home.html", {
+        "display_name": name,
+        "featured_hotels": featured,
+        "hotel_total": len(hotels),
+    })
+
+
+FALLBACK_HOTEL_IMAGES = (
+    "frontend/img/7113f748cb477fa2fec71cdca34d7400.jpg",
+    "frontend/img/d903519e676e485832027f1ced40bc7b.jpg",
+    "frontend/img/acb50fa45400182975c5ad13e56831a3.jpg",
+    "frontend/img/961517923804f2e48a85a5c1ac83e837.jpg",
+)
+
+
+def _hotel_cards(category="", search=""):
+    """Real hotels for the guest-facing listings, with price, rating and photo."""
+    from django.db.models import Avg, Count, Q
+    from django.templatetags.static import static
+
+    from apps.rooms.availability import nightly_rate
+
+    hotels = Hotel.objects.annotate(
+        rating_avg=Avg("feedbacks__rating"), rating_count=Count("feedbacks", distinct=True),
+    ).prefetch_related("rooms__room_type").order_by("hotel_name")
+    if category:
+        hotels = hotels.filter(category=category)
+    if search:
+        hotels = hotels.filter(Q(hotel_name__icontains=search) | Q(hotel_address__icontains=search))
+
+    cards = []
+    for index, hotel in enumerate(hotels):
+        rooms = [r for r in hotel.rooms.all() if r.status != Room.RoomStatus.MAINTENANCE]
+        prices = [nightly_rate(r) for r in rooms if nightly_rate(r)]
+        if hotel.hotel_image:
+            image = hotel.hotel_image.url
+        else:
+            room_image = next((r.image for r in rooms if r.image), "")
+            image = static(room_image or FALLBACK_HOTEL_IMAGES[index % len(FALLBACK_HOTEL_IMAGES)])
+        cards.append({
+            "id": hotel.id,
+            "name": hotel.hotel_name,
+            "address": hotel.hotel_address,
+            "category": hotel.category,
+            "category_label": hotel.get_category_display(),
+            "image": image,
+            "price_from": min(prices) if prices else None,
+            "rating": round(hotel.rating_avg, 1) if hotel.rating_avg else None,
+            "rating_count": hotel.rating_count,
+            "room_count": len(rooms),
+        })
+    return cards
 
 
 def explore_stays(request):
@@ -654,6 +711,7 @@ def explore_stays(request):
         "category": category,
         "search_query": search_query,
         "hotel_categories": hotel_categories,
+        "hotels": _hotel_cards(category, search_query.strip()),
     })
 
 
@@ -673,40 +731,55 @@ def hotel_details(request):
             hotel = None
 
     if hotel is None:
-        # Fall back to the first available hotel in DB, or a static demo
+        # No (valid) hotel id given: show the first hotel rather than an error.
         hotel = Hotel.objects.first()
 
-    if hotel:
-        return render(request, "frontend/hotel_details.html", {
-            "display_name": name,
-            "hotel_id": hotel.id,
-            "hotel_name": hotel.hotel_name,
-            "hotel_location": getattr(hotel, 'address', '') or getattr(hotel, 'location', ''),
-            "hotel_rating": getattr(hotel, 'rating', '4.5'),
-            "hotel_price": getattr(hotel, 'default_price', 'GH₵0'),
-            "hotel_image": getattr(hotel, 'hero_image', 'frontend/img/961517923804f2e48a85a5c1ac83e837.jpg'),
-            "hotel_category": getattr(hotel, 'category', 'HOTEL'),
-            "hotel_description": getattr(hotel, 'description', ''),
-        })
+    if hotel is None:
+        return render(request, "frontend/access_denied.html", {"required_role": "Guest"}, status=404)
 
-    # No hotels in DB — fall back to static demo data
-    hotels = {
-        "1": {"name": "La Palm Royal Beach Hotel", "location": "Liberation Road, Accra", "rating": "5.0", "price": "GH₵250", "image": "frontend/img/008833018260f8f9343a80c63b5be476.jpg", "category": "RESORT", "description": "Luxury beachfront resort with ocean views and premium amenities."},
-        "2": {"name": "Kempinski Hotel Gold Coast City", "location": "Gamel Abdul Nasser Avenue, Accra", "rating": "4.9", "price": "GH₵400", "image": "frontend/img/d903519e676e485832027f1ced40bc7b.jpg", "category": "HOTEL", "description": "Five-star urban hotel in the heart of Accra's business district."},
-        "3": {"name": "Royal Senchi Resort", "location": "Senchi, Eastern Region", "rating": "4.8", "price": "GH₵350", "image": "frontend/img/acb50fa45400182975c5ad13e56831a3.jpg", "category": "RESORT", "description": "Serene resort nestled along the Volta River with lush gardens."},
-        "4": {"name": "Busua Beach Resort", "location": "Busua, Western Region", "rating": "5.0", "price": "GH₵250", "image": "frontend/img/961517923804f2e48a85a5c1ac83e837.jpg", "category": "RESORT", "description": "Beachfront resort with golden sands, surf lessons, and fresh seafood."},
-    }
-    hotel_info = hotels.get(str(hotel_id) if hotel_id else "1", hotels["1"])
+    from django.db.models import Avg, Count
+    from django.templatetags.static import static
+
+    from apps.feedback.models import Feedback
+    from apps.rooms.availability import nightly_rate
+
+    rooms = list(Room.objects.filter(hotel=hotel).exclude(status=Room.RoomStatus.MAINTENANCE).select_related("room_type"))
+    prices = [nightly_rate(r) for r in rooms if nightly_rate(r)]
+    reviews = Feedback.objects.filter(hotel=hotel).aggregate(avg=Avg("rating"), count=Count("id"))
+
+    # Gallery: the uploaded hotel photo first, then distinct room photos.
+    gallery = []
+    if hotel.hotel_image:
+        gallery.append({"url": hotel.hotel_image.url, "alt": hotel.hotel_name})
+    for room in rooms:
+        if room.image and len(gallery) < 6:
+            url = static(room.image)
+            if all(g["url"] != url for g in gallery):
+                gallery.append({"url": url, "alt": f"Room {room.room_number}"})
+    if not gallery:
+        gallery.append({"url": static("frontend/img/961517923804f2e48a85a5c1ac83e837.jpg"), "alt": hotel.hotel_name})
+
+    room_types = {}
+    for room in rooms:
+        if room.room_type and room.room_type.type_name not in room_types:
+            room_types[room.room_type.type_name] = nightly_rate(room)
+
     return render(request, "frontend/hotel_details.html", {
         "display_name": name,
-        "hotel_id": hotel_id or "1",
-        "hotel_name": hotel_info["name"],
-        "hotel_location": hotel_info["location"],
-        "hotel_rating": hotel_info["rating"],
-        "hotel_price": hotel_info["price"],
-        "hotel_image": hotel_info["image"],
-        "hotel_category": hotel_info.get("category", "HOTEL"),
-        "hotel_description": hotel_info.get("description", ""),
+        "hotel": hotel,
+        "hotel_id": hotel.id,
+        "hotel_name": hotel.hotel_name,
+        "hotel_location": hotel.hotel_address,
+        "hotel_phone": hotel.hotel_phone,
+        "hotel_email": hotel.hotel_email,
+        "hotel_category": hotel.get_category_display(),
+        "rating_avg": round(reviews["avg"], 1) if reviews["avg"] else None,
+        "rating_count": reviews["count"],
+        "price_from": min(prices) if prices else None,
+        "room_count": len(rooms),
+        "room_types": sorted(room_types.items(), key=lambda kv: kv[1]),
+        "gallery": gallery,
+        "services": list(hotel.services.order_by("category", "service_name")[:12]),
     })
 
 
@@ -912,12 +985,16 @@ def reservation_detail(request, reservation_id):
     if not (is_owner or (is_staff and request.user.is_authenticated)):
         return render(request, "frontend/access_denied.html", {
             "required_role": "Guest or Staff",
-        })
+        }, status=403)
     # Non-admin staff can only inspect reservations at their own hotel.
-    if is_staff and role not in ("admin",) and request.user.hotel_id and reservation.hotel_id != request.user.hotel_id:
+    if (
+        is_staff and not is_owner
+        and role != "admin" and not getattr(request.user, "is_superuser", False)
+        and reservation.hotel_id != getattr(request.user, "hotel_id", None)
+    ):
         return render(request, "frontend/access_denied.html", {
             "required_role": "Manager",
-        })
+        }, status=403)
 
     invoice = Invoice.objects.filter(reservation=reservation).first()
     payments = invoice.payments.order_by("-payment_date") if invoice else []
@@ -930,11 +1007,13 @@ def reservation_detail(request, reservation_id):
         and role in ("admin", "manager", "receptionist")
     )
     available_assignable_rooms = []
-    if can_manage_operations and request.user.hotel_id:
+    if can_manage_operations and reservation.status in (Reservation.ReservationStatus.PENDING, Reservation.ReservationStatus.CONFIRMED):
         assigned_room_ids = list(Room.objects.filter(room_reservations__resv=reservation).values_list("pk", flat=True))
         available_assignable_rooms = (
-            Room.objects.select_related("room_type")
-            .filter(hotel_id=request.user.hotel_id, status=Room.RoomStatus.AVAILABLE)
+            bookable_rooms(
+                Room.objects.select_related("room_type").filter(hotel_id=reservation.hotel_id),
+                reservation.check_in, reservation.check_out, exclude_reservation=reservation,
+            )
             .exclude(pk__in=assigned_room_ids)
             .order_by("room_number")[:50]
         )
@@ -957,50 +1036,34 @@ def team(request):
 
 @require_http_methods(["GET"])
 def booking_options(request):
-    """Return rooms that can be shown on the booking page.
+    """Return rooms that can be booked, optionally for a specific stay.
 
-    Supports an optional ``hotel`` query param so staff walk-in bookings can
-    be scoped to the staff member's own hotel.
+    Query params:
+      hotel     - limit to one hotel (staff walk-ins pass their own hotel)
+      check_in  - ISO date/datetime
+      check_out - ISO date/datetime
 
-    When ``check_in`` and ``check_out`` ISO dates are provided, rooms that have
-    a reservation overlapping those dates are excluded — but rooms reserved for
-    *other* dates are still shown (time-bound availability).
+    With dates, only rooms free for that whole stay are returned (see
+    apps.rooms.availability). Without dates every room that is not under
+    maintenance is listed, since availability cannot be judged yet.
     """
     from django.templatetags.static import static
-    from datetime import datetime as _dt
+
+    from apps.rooms.availability import bookable_rooms, nightly_rate
 
     hotel_id = request.GET.get("hotel")
-    check_in_raw = request.GET.get("check_in", "")
-    check_out_raw = request.GET.get("check_out", "")
+    check_in = parse_stay_datetime(request.GET.get("check_in"))
+    check_out = parse_stay_datetime(request.GET.get("check_out"))
+    if check_in and check_out and check_out <= check_in:
+        return JsonResponse({"detail": "Check-out must be after check-in."}, status=400)
 
-    # Parse dates if provided
-    check_in = None
-    check_out = None
-    if check_in_raw and check_out_raw:
-        try:
-            check_in = _dt.fromisoformat(check_in_raw)
-            check_out = _dt.fromisoformat(check_out_raw)
-        except ValueError:
-            check_in = None
-            check_out = None
-
-    # Start with all rooms that are not under maintenance
-    rooms = Room.objects.select_related("hotel", "room_type").exclude(status=Room.RoomStatus.MAINTENANCE)
+    rooms = Room.objects.select_related("hotel", "room_type")
     if hotel_id:
-        rooms = rooms.filter(hotel_id=hotel_id)
-
-    # If dates are provided, exclude rooms with overlapping reservations
-    if check_in and check_out:
-        # Find rooms that have a reservation overlapping the selected dates
-        from apps.reservations.models import RoomReservation
-        overlapping_room_ids = RoomReservation.objects.filter(
-            resv__check_in__lt=check_out,
-            resv__check_out__gt=check_in,
-            resv__status__in=["PENDING", "CHECKED_IN"],
-        ).values_list("room_id", flat=True)
-        rooms = rooms.exclude(pk__in=list(overlapping_room_ids))
-
-    rooms = rooms.order_by("hotel__hotel_name", "price_per_night", "room_number")
+        try:
+            rooms = rooms.filter(hotel_id=int(hotel_id))
+        except (TypeError, ValueError):
+            return JsonResponse({"detail": "hotel must be a number."}, status=400)
+    rooms = bookable_rooms(rooms, check_in, check_out).order_by("hotel__hotel_name", "price_per_night", "room_number")
 
     payload = [
         {
@@ -1016,13 +1079,13 @@ def booking_options(request):
             "room_type": {
                 "id": room.room_type_id,
                 "type_name": room.room_type.type_name if room.room_type else None,
-                "price_per_night": str(room.price_per_night or (room.room_type.price_per_night if room.room_type else 0)) if room.room_type or room.price_per_night else None,
+                "price_per_night": str(nightly_rate(room)),
                 "description": room.room_type.description if room.room_type else "",
             },
         }
         for room in rooms
     ]
-    return JsonResponse({"results": payload})
+    return JsonResponse({"results": payload, "dates_applied": bool(check_in and check_out)})
 
 
 @require_http_methods(["POST"])
@@ -1048,14 +1111,15 @@ def create_booking(request):
             status=400,
         )
 
-    try:
-        check_in = datetime.fromisoformat(check_in_raw)
-        check_out = datetime.fromisoformat(check_out_raw)
-    except ValueError:
-        return JsonResponse({"detail": "check_in and check_out must be ISO 8601 datetimes."}, status=400)
+    check_in = parse_stay_datetime(check_in_raw)
+    check_out = parse_stay_datetime(check_out_raw)
+    if check_in is None or check_out is None:
+        return JsonResponse({"detail": "check_in and check_out must be ISO 8601 dates or datetimes."}, status=400)
 
     if check_out <= check_in:
         return JsonResponse({"detail": "check_out must be after check_in."}, status=400)
+    if timezone.localdate(check_in) < timezone.localdate():
+        return JsonResponse({"detail": "Check-in cannot be in the past."}, status=400)
     if nationality.lower() == "ghana" and not _ghana_card_valid(id_number):
         return JsonResponse({"detail": "Ghana Card PIN must use the format GHA-123456789-0."}, status=400)
 
@@ -1064,22 +1128,18 @@ def create_booking(request):
     except Room.DoesNotExist:
         return JsonResponse({"detail": "Selected room does not exist."}, status=404)
 
-    # Ensure room is available and not reserved for overlapping dates
-    if room.status != Room.RoomStatus.AVAILABLE:
-        return JsonResponse({"detail": "Selected room is not available."}, status=409)
+    from apps.rooms.availability import nightly_rate, room_is_free
 
-    # Check overlapping reservations for the room between check_in and check_out
-    from apps.reservations.models import RoomReservation
-    overlapping = RoomReservation.objects.filter(
-        room_id=room.id,
-        resv__check_in__lt=check_out,
-        resv__check_out__gt=check_in,
-        resv__status__in=["PENDING", "CHECKED_IN"],
-    ).exists()
-    if overlapping:
-        return JsonResponse({"detail": "Selected room is already reserved for the chosen dates."}, status=409)
+    if room.status == Room.RoomStatus.MAINTENANCE:
+        return JsonResponse({"detail": "Selected room is under maintenance."}, status=409)
 
     with transaction.atomic():
+        # Lock the room row and re-check inside the transaction so two
+        # simultaneous bookings cannot both take the same dates.
+        room = Room.objects.select_for_update().select_related("hotel", "room_type").get(pk=room.pk)
+        if not room_is_free(room, check_in, check_out):
+            return JsonResponse({"detail": "Selected room is already booked for the chosen dates."}, status=409)
+
         guest, _ = Guest.objects.get_or_create(
             guest_email=guest_email,
             defaults={
@@ -1113,16 +1173,16 @@ def create_booking(request):
             check_out=check_out,
             status=Reservation.ReservationStatus.PENDING,
         )
+        # The room's own status is NOT changed here: it describes the room
+        # right now, while this booking may be weeks away. Availability for
+        # other dates is decided by apps.rooms.availability.
         RoomReservation.objects.create(resv=reservation, room=room)
-        room.status = Room.RoomStatus.RESERVED
-        room.reservation = reservation
-        room.save(update_fields=["status", "reservation"])
 
-        nightly_rate = room.price_per_night or (room.room_type.price_per_night if room.room_type else 0)
+        rate = Decimal(nightly_rate(room))
         nights = max(1, (check_out.date() - check_in.date()).days)
-        service_fee = 45
-        tax = round((nightly_rate * nights + service_fee) * Decimal("0.12"), 2)
-        total_amount = (nightly_rate * nights) + service_fee + tax
+        service_fee = Decimal(45)
+        tax = round((rate * nights + service_fee) * Decimal("0.12"), 2)
+        total_amount = (rate * nights) + service_fee + tax
         invoice = Invoice.objects.create(hotel=room.hotel, reservation=reservation, total_amount=total_amount)
 
     return JsonResponse(
@@ -1154,10 +1214,14 @@ def _role_required(*allowed_roles):
             # Allow Django superusers to bypass role checks
             if getattr(request.user, "is_superuser", False):
                 return view_func(request, *args, **kwargs)
-            if not getattr(request.user, "role", None) or request.user.role.lower() not in [r.lower() for r in allowed_roles]:
+            role = (getattr(request.user, "role", None) or "").lower()
+            if role == "guest":
+                # Guests never see staff pages: send them back to their own home.
+                return redirect("guest_home")
+            if role not in [r.lower() for r in allowed_roles]:
                 return render(request, "frontend/access_denied.html", {
                     "required_role": allowed_roles[0].title() if len(allowed_roles) == 1 else "Admin/Manager",
-                })
+                }, status=403)
             return view_func(request, *args, **kwargs)
         return _wrapped_view
     return decorator
@@ -1525,8 +1589,8 @@ def admin_room_delete(request):
 
     if not is_admin and room.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only delete rooms at your hotel."}, status=403)
-    if room.status in (Room.RoomStatus.OCCUPIED, Room.RoomStatus.RESERVED):
-        return JsonResponse({"detail": f"Room {room.room_number} has an active booking and cannot be deleted."}, status=409)
+    if room.status == Room.RoomStatus.OCCUPIED or room_has_upcoming_bookings(room):
+        return JsonResponse({"detail": f"Room {room.room_number} has a current or upcoming booking and cannot be deleted."}, status=409)
     if Maintenance.objects.filter(room=room).exclude(status__in=(Maintenance.MaintenanceStatus.RESOLVED, Maintenance.MaintenanceStatus.CLOSED)).exists():
         return JsonResponse({"detail": f"Room {room.room_number} has open maintenance tasks. Resolve them first."}, status=409)
     label = room.room_number
@@ -1717,16 +1781,41 @@ def design_system(request):
 # ─── Staff Dashboard Operations API (JSON, session-auth, CSRF-protected) ───
 
 def _dashboard_context(request, *allowed_roles):
-    """Return (is_manager, hotel_id) for staff API callers, else None."""
+    """Return (acts_on_all_hotels, hotel_id) for staff API callers, else None.
+
+    Only admins and superusers work across hotels. Managers and all other
+    staff are limited to the hotel they are assigned to.
+    """
     if not request.user.is_authenticated:
         return None
-    # Allow superusers to act as managers/admins
     if getattr(request.user, "is_superuser", False):
         return True, request.user.hotel_id
     role = (request.user.role or "").lower()
     if role not in allowed_roles:
         return None
-    return role in ("admin", "manager"), request.user.hotel_id
+    return role == "admin", request.user.hotel_id
+
+
+def _front_desk_reservation(request, action):
+    """Shared preamble for reservation operations. Returns (reservation, None) or (None, error_response)."""
+    ctx = _dashboard_context(request, "receptionist", "manager", "admin")
+    if ctx is None:
+        return None, JsonResponse({"detail": f"You do not have permission to {action}."}, status=403)
+    is_global, hotel_id = ctx
+    if not is_global and not hotel_id:
+        return None, JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
+    payload = _payload_json(request)
+    if payload is None:
+        return None, JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+    reservation = Reservation.objects.select_related("guest", "hotel").filter(pk=payload.get("reservation_id")).first()
+    if reservation is None:
+        return None, JsonResponse({"detail": "Reservation not found."}, status=404)
+    if not is_global and reservation.hotel_id != hotel_id:
+        return None, JsonResponse({"detail": f"You can only {action} at your hotel."}, status=403)
+    reservation._payload = payload
+    reservation._is_global = is_global
+    reservation._hotel_id = hotel_id
+    return reservation, None
 
 
 NO_HOTEL_MESSAGE = "You are not assigned to a hotel. Ask an admin to assign you first."
@@ -1734,73 +1823,44 @@ NO_HOTEL_MESSAGE = "You are not assigned to a hotel. Ask an admin to assign you 
 
 @require_http_methods(["POST"])
 def staff_checkin(request):
-    """Check a reservation into its room (receptionist / manager / admin)."""
-    ctx = _dashboard_context(request, "receptionist", "manager", "admin")
-    if ctx is None:
-        return JsonResponse({"detail": "You do not have permission to check in guests."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
-        return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
-    payload = _payload_json(request)
-    if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
-
-    reservation = Reservation.objects.select_related("guest", "hotel").filter(pk=payload.get("reservation_id")).first()
-    if reservation is None:
-        return JsonResponse({"detail": "Reservation not found."}, status=404)
-    if not is_manager and reservation.hotel_id != hotel_id:
-        return JsonResponse({"detail": "You can only check in reservations at your hotel."}, status=403)
-    if reservation.status == Reservation.ReservationStatus.CHECKED_IN:
-        return JsonResponse({"detail": "Guest is already checked in."}, status=409)
-    if reservation.status in (Reservation.ReservationStatus.CHECKED_OUT, Reservation.ReservationStatus.CANCELLED, Reservation.ReservationStatus.NO_SHOW):
-        return JsonResponse({"detail": f"This reservation is {reservation.status} and cannot be checked in."}, status=409)
-
-    room = Room.objects.filter(reservation=reservation).first()
-    if room is None:
-        room = Room.objects.filter(room_reservations__resv=reservation).first()
-    if room is None:
-        return JsonResponse({"detail": "No room is assigned to this reservation."}, status=409)
-
-    reservation.status = Reservation.ReservationStatus.CHECKED_IN
-    reservation.actual_check_in = timezone.now()
-    reservation.save(update_fields=["status", "actual_check_in"])
-    room.status = Room.RoomStatus.OCCUPIED
-    room.housekeeping_status = Room.HousekeepingStatus.OUT_OF_SERVICE
-    room.save(update_fields=["status", "housekeeping_status"])
-    return JsonResponse({"detail": f"{reservation.guest.guest_name} checked in to Room {room.room_number}."})
+    """Check a confirmed reservation into all of its rooms."""
+    reservation, error = _front_desk_reservation(request, "check in guests")
+    if error:
+        return error
+    try:
+        rooms = front_desk.check_in(reservation)
+    except front_desk.OperationError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    numbers = ", ".join(r.room_number for r in rooms)
+    return JsonResponse({"detail": f"{reservation.guest.guest_name} checked in to Room {numbers}."})
 
 
 @require_http_methods(["POST"])
 def staff_checkout(request):
-    """Check a guest out and mark the room dirty for housekeeping."""
-    ctx = _dashboard_context(request, "receptionist", "manager", "admin")
-    if ctx is None:
-        return JsonResponse({"detail": "You do not have permission to check out guests."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
-        return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
-    payload = _payload_json(request)
-    if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
-
-    reservation = Reservation.objects.select_related("guest", "hotel").filter(pk=payload.get("reservation_id")).first()
-    if reservation is None:
-        return JsonResponse({"detail": "Reservation not found."}, status=404)
-    if not is_manager and reservation.hotel_id != hotel_id:
-        return JsonResponse({"detail": "You can only check out reservations at your hotel."}, status=403)
-    if reservation.status != Reservation.ReservationStatus.CHECKED_IN:
-        return JsonResponse({"detail": "Guest must be checked in before checking out."}, status=409)
-
-    rooms = list(Room.objects.filter(reservation=reservation)) or list(Room.objects.filter(room_reservations__resv=reservation))
-    reservation.status = Reservation.ReservationStatus.CHECKED_OUT
-    reservation.actual_check_out = timezone.now()
-    reservation.save(update_fields=["status", "actual_check_out"])
-    for room in rooms:
-        room.status = Room.RoomStatus.AVAILABLE
-        room.reservation = None
-        room.housekeeping_status = Room.HousekeepingStatus.DIRTY
-        room.save(update_fields=["status", "reservation", "housekeeping_status"])
+    """Check a guest out; their rooms become available and dirty for housekeeping."""
+    reservation, error = _front_desk_reservation(request, "check out guests")
+    if error:
+        return error
+    try:
+        front_desk.check_out(reservation)
+    except front_desk.OperationError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"{reservation.guest.guest_name} checked out."})
+
+
+@require_http_methods(["POST"])
+def staff_cancel_reservation(request):
+    """Cancel a reservation, or mark it a no-show with {"no_show": true}."""
+    reservation, error = _front_desk_reservation(request, "cancel reservations")
+    if error:
+        return error
+    no_show = bool(reservation._payload.get("no_show"))
+    try:
+        front_desk.cancel(reservation, no_show=no_show)
+    except front_desk.OperationError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    label = "marked as a no-show" if no_show else "cancelled"
+    return JsonResponse({"detail": f"Reservation #{reservation.pk} {label}."})
 
 
 @require_http_methods(["POST"])
@@ -1809,8 +1869,8 @@ def staff_housekeeping_update(request):
     ctx = _dashboard_context(request, "housekeeping", "receptionist", "manager", "admin")
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to update room status."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
+    is_global, hotel_id = ctx
+    if not is_global and not hotel_id:
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
@@ -1819,7 +1879,7 @@ def staff_housekeeping_update(request):
     room = Room.objects.select_related("hotel").filter(pk=payload.get("room_id")).first()
     if room is None:
         return JsonResponse({"detail": "Room not found."}, status=404)
-    if not is_manager and room.hotel_id != hotel_id:
+    if not is_global and room.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only update rooms at your hotel."}, status=403)
 
     status = (payload.get("status") or "").strip().upper()
@@ -1836,8 +1896,8 @@ def staff_maintenance_update(request):
     ctx = _dashboard_context(request, "housekeeping", "manager", "admin")
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to update maintenance."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
+    is_global, hotel_id = ctx
+    if not is_global and not hotel_id:
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
@@ -1848,7 +1908,7 @@ def staff_maintenance_update(request):
     task = Maintenance.objects.select_related("room", "room__hotel").filter(pk=payload.get("task_id")).first()
     if task is None:
         return JsonResponse({"detail": "Maintenance task not found."}, status=404)
-    if not is_manager and task.room.hotel_id != hotel_id:
+    if not is_global and task.room.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only update tasks at your hotel."}, status=403)
 
     status = (payload.get("status") or "").strip().upper()
@@ -1863,34 +1923,19 @@ def staff_maintenance_update(request):
 
 @require_http_methods(["POST"])
 def staff_assign_room(request):
-    """Assign an available room to a reservation (receptionist / manager / admin)."""
-    ctx = _dashboard_context(request, "receptionist", "manager", "admin")
-    if ctx is None:
-        return JsonResponse({"detail": "You do not have permission to assign rooms."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
-        return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
-    payload = _payload_json(request)
-    if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
-
-    reservation = Reservation.objects.filter(pk=payload.get("reservation_id")).first()
-    room = Room.objects.select_related("hotel").filter(pk=payload.get("room_id")).first()
-    if reservation is None:
-        return JsonResponse({"detail": "Reservation not found."}, status=404)
+    """Assign a room that is free for the reservation's dates."""
+    reservation, error = _front_desk_reservation(request, "assign rooms")
+    if error:
+        return error
+    room = Room.objects.select_related("hotel").filter(pk=reservation._payload.get("room_id")).first()
     if room is None:
         return JsonResponse({"detail": "Room not found."}, status=404)
-    if not is_manager and (reservation.hotel_id != hotel_id or room.hotel_id != hotel_id):
+    if not reservation._is_global and room.hotel_id != reservation._hotel_id:
         return JsonResponse({"detail": "You can only assign rooms at your hotel."}, status=403)
-    if room.status != Room.RoomStatus.AVAILABLE:
-        return JsonResponse({"detail": f"Room {room.room_number} is not available."}, status=409)
-    if reservation.status in (Reservation.ReservationStatus.CHECKED_IN, Reservation.ReservationStatus.CHECKED_OUT):
-        return JsonResponse({"detail": "Reservation is already checked in or out."}, status=409)
-
-    RoomReservation.objects.get_or_create(resv=reservation, room=room)
-    room.status = Room.RoomStatus.RESERVED
-    room.reservation = reservation
-    room.save(update_fields=["status", "reservation"])
+    try:
+        front_desk.assign_room(reservation, room)
+    except front_desk.OperationError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"Room {room.room_number} assigned to reservation #{reservation.id}."})
 
 
@@ -1900,15 +1945,15 @@ def accountant_export(request):
     ctx = _dashboard_context(request, "accountant", "manager", "admin")
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to export reports."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
+    is_global, hotel_id = ctx
+    if not is_global and not hotel_id:
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
 
     import csv
     from django.http import HttpResponse
 
     invoices = Invoice.objects.select_related("reservation", "reservation__guest").order_by("-issue_date")
-    if not is_manager and hotel_id:
+    if not is_global and hotel_id:
         invoices = invoices.filter(hotel_id=hotel_id)
 
     response = HttpResponse(content_type="text/csv; charset=utf-8")
@@ -1957,8 +2002,8 @@ def staff_record_payment(request):
     ctx = _dashboard_context(request, "accountant", "manager", "admin")
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to record payments."}, status=403)
-    is_manager, hotel_id = ctx
-    if not is_manager and not hotel_id:
+    is_global, hotel_id = ctx
+    if not is_global and not hotel_id:
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
@@ -1973,7 +2018,7 @@ def staff_record_payment(request):
     )
     if invoice is None:
         return JsonResponse({"detail": "Invoice not found."}, status=404)
-    if not is_manager and invoice.hotel_id != hotel_id:
+    if not is_global and invoice.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only record payments at your hotel."}, status=403)
 
     amount_raw = payload.get("amount")
@@ -2010,4 +2055,9 @@ def staff_record_payment(request):
     elif paid > 0:
         invoice.status = Invoice.InvoiceStatus.PARTIAL
     invoice.save(update_fields=["status"])
+    # A fully paid invoice confirms its reservation, exactly like a Paystack payment.
+    reservation = invoice.reservation
+    if invoice.status == Invoice.InvoiceStatus.PAID and reservation and reservation.status == Reservation.ReservationStatus.PENDING:
+        reservation.status = Reservation.ReservationStatus.CONFIRMED
+        reservation.save(update_fields=["status"])
     return JsonResponse({"detail": f"GH₵{amount} recorded for Invoice #{invoice.pk}."})

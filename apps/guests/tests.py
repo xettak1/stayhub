@@ -75,7 +75,9 @@ class GuestStaffAccountTests(TestCase):
         data = response.json()
         self.assertEqual(data["user"]["email"], "jane.doe@example.com")
         self.assertEqual(data["user"]["role"], "guest")
-        self.assertTrue(Staff.objects.filter(email="jane.doe@example.com", role="guest").exists())
+        # Public users are stored in the guest table, never as staff.
+        self.assertTrue(Guest.objects.filter(guest_email="jane.doe@example.com").exists())
+        self.assertFalse(Staff.objects.filter(email="jane.doe@example.com").exists())
 
     def test_register_duplicate_email_returns_409(self):
         """Registering with an existing email returns 409."""
@@ -234,6 +236,7 @@ class GuestModelAPITests(TestCase):
             staff_name="Manager Test",
             staff_phone="+233-555-000-004",
             role="manager",
+            hotel=cls.hotel,
         )
         cls.guest_a = Guest.objects.create(
             guest_name="Guest Alpha",
@@ -276,10 +279,11 @@ class GuestModelAPITests(TestCase):
         self.assertIn(self.guest_a.id, ids)
         self.assertNotIn(self.guest_b.id, ids)
 
-    def test_manager_sees_all_guests(self):
+    def test_manager_sees_only_their_hotel_guests(self):
+        """Managers are limited to their own hotel, like every branch role."""
         self.client.force_authenticate(user=self.manager)
         response = self.client.get("/api/guests/guests/", format="json")
         self.assertEqual(response.status_code, 200)
         ids = [g["id"] for g in response.json()]
         self.assertIn(self.guest_a.id, ids)
-        self.assertIn(self.guest_b.id, ids)
+        self.assertNotIn(self.guest_b.id, ids)

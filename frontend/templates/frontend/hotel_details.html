@@ -14,68 +14,113 @@
     </div>
 </nav>
 <main class="pb-8 pt-16">
-    <section class="relative w-full h-[397px] overflow-hidden group">
-        <div class="flex h-full overflow-x-auto snap-x snap-mandatory scroll-hide">
-            {% if hotel_image %}
+    <section class="relative w-full h-[397px] md:h-[480px] overflow-hidden bg-surface-container">
+        <div class="flex h-full overflow-x-auto snap-x snap-mandatory scroll-hide" id="hotel-gallery" aria-label="Photos of {{ hotel_name }}">
+            {% for photo in gallery %}
             <div class="min-w-full h-full snap-start relative">
-                <img class="w-full h-full object-cover" src="{% static hotel_image %}" alt="{{ hotel_name }}" loading="lazy">
+                <img class="w-full h-full object-cover" src="{{ photo.url }}" alt="{{ photo.alt }}"
+                     {% if forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
             </div>
-            {% endif %}
-            <div class="min-w-full h-full snap-start relative">
-                <img class="w-full h-full object-cover" src='{% static 'frontend/img/1749e21bb3d356f3e4f48c61995c6e08.jpg' %}' alt="Room" loading="lazy">
-            </div>
-            <div class="min-w-full h-full snap-start relative">
-                <img class="w-full h-full object-cover" src='{% static 'frontend/img/2ae72ff1e56a6dbacba34c0d54c40023.jpg' %}' alt="Lobby" loading="lazy">
-            </div>
-            <div class="min-w-full h-full snap-start relative">
-                <img class="w-full h-full object-cover" src='{% static 'frontend/img/3d5c49c6912ac0e3bf77217723f2a1b1.jpg' %}' alt="Pool" loading="lazy">
-            </div>
+            {% endfor %}
         </div>
-        <div class="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2">
-            <div class="w-8 h-1 rounded-full bg-white" id="indicator-0"></div>
-            <div class="w-2 h-1 rounded-full bg-white/40" id="indicator-1"></div>
-            <div class="w-2 h-1 rounded-full bg-white/40" id="indicator-2"></div>
-            <div class="w-2 h-1 rounded-full bg-white/40" id="indicator-3"></div>
+        {% if gallery|length > 1 %}
+        <div class="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2" aria-hidden="true">
+            {% for photo in gallery %}
+            <div class="h-1 rounded-full transition-all {% if forloop.first %}w-8 bg-white{% else %}w-2 bg-white/40{% endif %}" data-gallery-dot></div>
+            {% endfor %}
         </div>
+        {% endif %}
+        {% if rating_avg %}
         <div class="card-glass absolute top-6 right-6 px-4 py-2 rounded-xl flex items-center gap-2 shadow-lg">
             <span class="material-symbols-outlined text-secondary" style="font-variation-settings: 'FILL' 1;">star</span>
-            <span class="font-label-md text-label-md text-on-surface">{{ hotel_rating }} (428 reviews)</span>
+            <span class="font-label-md text-label-md text-on-surface">{{ rating_avg }} ({{ rating_count }} review{{ rating_count|pluralize }})</span>
         </div>
+        {% endif %}
     </section>
+
+    <div class="max-w-5xl mx-auto">
     <section class="px-margin-mobile mt-8">
-        <div class="flex justify-between items-start">
-            <div>
-                <h2 class="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold mb-1">{{ hotel_name }}</h2>
+        <div class="flex flex-wrap justify-between items-start gap-4">
+            <div class="min-w-0">
+                <h2 class="font-headline-lg-mobile text-headline-lg-mobile md:font-headline-lg md:text-headline-lg text-primary font-bold mb-1">{{ hotel_name }}</h2>
+                {% if hotel_location %}
                 <div class="flex items-center text-on-surface-variant gap-1"><span class="material-symbols-outlined text-primary text-body-md">location_on</span><span class="text-body-md font-body-md">{{ hotel_location }}</span></div>
+                {% endif %}
+                {% if not rating_avg %}<p class="text-label-sm text-on-surface-variant mt-1">No reviews yet</p>{% endif %}
             </div>
+            {% if price_from %}
             <div class="text-right">
                 <p class="text-on-surface-variant text-label-sm font-label-sm uppercase tracking-widest">Starting from</p>
-                <p class="text-primary font-headline-md text-headline-md font-bold">{{ hotel_price }}<span class="text-label-md">/night</span></p>
+                <p class="text-primary font-headline-md text-headline-md font-bold">GH₵{{ price_from|floatformat:"0g" }}<span class="text-label-md">/night</span></p>
             </div>
+            {% endif %}
         </div>
     </section>
-    <section class="px-margin-mobile mt-8">
-        <h3 class="font-headline-md text-headline-md text-primary mb-3">About</h3>
-        <p class="text-on-surface-variant font-body-md leading-relaxed">{{ hotel_description|default:"Experience luxury and comfort at our property. We offer world-class amenities and exceptional service to make your stay unforgettable." }}</p>
-    </section>
+
+    {% if room_types %}
     <section class="px-margin-mobile mt-10">
-        <h3 class="font-headline-md text-headline-md text-primary mb-4">Amenities</h3>
+        <h3 class="font-headline-md text-headline-md text-primary mb-4">Rooms</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {% for type_name, rate in room_types %}
+            <div class="card-sm card-body flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <span class="material-symbols-outlined text-primary">bed</span>
+                    <span class="font-label-md text-label-md text-on-surface">{{ type_name }}</span>
+                </div>
+                <span class="text-body-md font-semibold text-on-surface">GH₵{{ rate|floatformat:"0g" }}<span class="text-label-sm text-on-surface-variant font-normal">/night</span></span>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="text-label-sm text-on-surface-variant mt-3">{{ room_count }} room{{ room_count|pluralize }} at this property. Availability is checked for your dates when you book.</p>
+    </section>
+    {% endif %}
+
+    {% if services %}
+    <section class="px-margin-mobile mt-10">
+        <h3 class="font-headline-md text-headline-md text-primary mb-4">Services</h3>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">wifi</span><span class="font-label-md text-label-md">Free WiFi</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">pool</span><span class="font-label-md text-label-md">Infinity Pool</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">spa</span><span class="font-label-md text-label-md">Luxury Spa</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">restaurant</span><span class="font-label-md text-label-md">Restaurant</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">fitness_center</span><span class="font-label-md text-label-md">Gym</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">local_parking</span><span class="font-label-md text-label-md">Parking</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">room_service</span><span class="font-label-md text-label-md">Room Service</span></div>
-            <div class="card-sm card-body flex flex-col items-center justify-center gap-2 shadow-sm hover:shadow-md transition-shadow text-center"><span class="material-symbols-outlined text-primary text-3xl">concierge</span><span class="font-label-md text-label-md">Concierge</span></div>
+            {% for service in services %}
+            <div class="card-sm card-body flex flex-col items-center justify-center gap-1 text-center">
+                <span class="font-label-md text-label-md text-on-surface">{{ service.service_name }}</span>
+                <span class="text-label-sm text-on-surface-variant">{% if service.price %}GH₵{{ service.price|floatformat:"0g" }}{% else %}Included{% endif %}</span>
+            </div>
+            {% endfor %}
         </div>
     </section>
+    {% endif %}
+
+    <section class="px-margin-mobile mt-10">
+        <h3 class="font-headline-md text-headline-md text-primary mb-3">Contact</h3>
+        <div class="flex flex-col sm:flex-row gap-3">
+            {% if hotel_phone %}<a class="btn btn-outline" href="tel:{{ hotel_phone }}"><span class="material-symbols-outlined">call</span>{{ hotel_phone }}</a>{% endif %}
+            {% if hotel_email %}<a class="btn btn-outline" href="mailto:{{ hotel_email }}"><span class="material-symbols-outlined">mail</span>{{ hotel_email }}</a>{% endif %}
+        </div>
+    </section>
+
     <section class="px-margin-mobile mt-10">
         <a href="{% url 'booking' %}?hotel={{ hotel_id }}" class="btn btn-primary w-full btn-lg">
             <span class="material-symbols-outlined text-lg">calendar_add_on</span>
-            Book This {{ hotel_category|default:"Property" }}
+            Book this {{ hotel_category|lower|default:"property" }}
         </a>
     </section>
+    </div>
 </main>
+{% endblock %}{% block extra_scripts %}
+<script>
+  // Keep the gallery position dots in step with the swiped photo.
+  (function () {
+    var gallery = document.getElementById('hotel-gallery');
+    var dots = document.querySelectorAll('[data-gallery-dot]');
+    if (!gallery || dots.length < 2) return;
+    gallery.addEventListener('scroll', function () {
+      var index = Math.round(gallery.scrollLeft / gallery.clientWidth);
+      dots.forEach(function (dot, i) {
+        dot.classList.toggle('w-8', i === index);
+        dot.classList.toggle('bg-white', i === index);
+        dot.classList.toggle('w-2', i !== index);
+        dot.classList.toggle('bg-white/40', i !== index);
+      });
+    }, { passive: true });
+  })();
+</script>
 {% endblock %}

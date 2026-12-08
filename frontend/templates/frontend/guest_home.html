@@ -132,122 +132,92 @@
             </a>
         </div>
 
+        {% with hero=featured_hotels.0 %}
+        {% if hero %}
         <div class="space-y-5">
-            <!-- Hero Featured Card - La Palm Royal Beach Hotel (ID: 1) -->
-            <a href="{% url 'hotel_details' %}?hotel=1" class="block relative h-[400px] rounded-2xl overflow-hidden shadow-xl active:scale-[0.98] transition-all duration-300 group cursor-pointer">
-                <div class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110" style="background-image: url('{% static 'frontend/img/008833018260f8f9343a80c63b5be476.jpg' %}')"></div>
+            <a href="{% url 'hotel_details' %}?hotel={{ hero.id }}" class="block relative h-[400px] rounded-2xl overflow-hidden shadow-xl active:scale-[0.98] transition-all duration-300 group">
+                <img src="{{ hero.image }}" alt="" class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" fetchpriority="high" decoding="async">
                 <div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/30 to-transparent"></div>
-
-                <!-- Badge -->
-                <div class="card-glass absolute top-4 left-4 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/20 shadow-sm">
-                    <span class="material-symbols-outlined text-secondary text-sm" style="font-variation-settings: 'FILL' 1;">stars</span>
-                    <span class="text-label-sm font-label-sm text-on-secondary-fixed-variant tracking-wider uppercase font-semibold">Platinum Collection</span>
-                </div>
-
-                <!-- Favorite Button -->
-                <button class="favorite-btn absolute top-4 right-4 w-10 h-10 rounded-full card-glass flex items-center justify-center text-on-surface hover:bg-white/80 active:scale-90 transition-all shadow-sm" aria-label="Add to favorites">
-                    <span class="material-symbols-outlined">favorite</span>
-                </button>
-
-                <!-- Card Content -->
+                <span class="absolute top-4 left-4 badge badge-primary text-[10px]">{{ hero.category_label|upper }}</span>
                 <div class="absolute bottom-0 left-0 p-6 w-full">
+                    {% if hero.rating %}
                     <div class="flex items-center gap-1 text-secondary-fixed mb-2">
                         <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
-                        <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
-                        <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
-                        <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
-                        <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
-                        <span class="text-label-sm font-label-sm ml-1.5 text-white/80">5.0</span>
-                        <span class="text-label-sm font-label-sm text-white/60">(2.4k reviews)</span>
+                        <span class="text-label-sm font-label-sm text-white/90">{{ hero.rating }}</span>
+                        <span class="text-label-sm font-label-sm text-white/60">({{ hero.rating_count }} review{{ hero.rating_count|pluralize }})</span>
                     </div>
-                    <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-white font-bold mb-1">La Palm Royal Beach Hotel</h3>
+                    {% endif %}
+                    <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-white font-bold mb-1">{{ hero.name }}</h3>
                     <div class="flex items-center gap-1.5 text-white/70 mb-4">
                         <span class="material-symbols-outlined text-base">location_on</span>
-                        <span class="text-body-md font-body-md">Liberation Road, Accra</span>
+                        <span class="text-body-md font-body-md">{{ hero.address }}</span>
                     </div>
                     <div class="flex items-center gap-3 flex-wrap">
                         <span class="btn btn-secondary inline-flex items-center gap-2 shadow-lg">
-                            <span>Book Now</span>
+                            <span>View &amp; book</span>
                             <span class="material-symbols-outlined text-lg">arrow_forward</span>
                         </span>
-                        <span class="text-headline-md font-headline-md text-white font-bold">GH₵250</span>
+                        {% if hero.price_from %}
+                        <span class="text-body-md font-body-md text-white/70">from</span>
+                        <span class="text-headline-md font-headline-md text-white font-bold">GH₵{{ hero.price_from|floatformat:"0g" }}</span>
                         <span class="text-body-md font-body-md text-white/60">/night</span>
+                        {% endif %}
                     </div>
                 </div>
             </a>
 
-            <!-- Secondary Cards Grid -->
+            {% if featured_hotels|length > 1 %}
             <div class="grid grid-cols-2 gap-3">
-                <a href="{% url 'hotel_details' %}?hotel=2" class="flex flex-col gap-2 group active:scale-[0.97] transition-all">
+                {% for hotel in featured_hotels|slice:"1:3" %}
+                <a href="{% url 'hotel_details' %}?hotel={{ hotel.id }}" class="flex flex-col gap-2 group active:scale-[0.97] transition-all">
                     <div class="relative h-44 rounded-2xl overflow-hidden shadow-md">
-                        <div class="absolute inset-0 bg-cover bg-center group-hover:scale-105 transition-transform duration-500" style="background-image: url('{% static 'frontend/img/444178f5be487edacbe9534e2c02eb51.jpg' %}')"></div>
+                        <img src="{{ hotel.image }}" alt="" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                         <div class="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent"></div>
-                        <button class="favorite-btn absolute top-2.5 right-2.5 w-8 h-8 rounded-full card-glass flex items-center justify-center text-on-surface active:scale-90 transition-all" aria-label="Add to favorites">
-                            <span class="material-symbols-outlined text-sm">favorite</span>
-                        </button>
+                        {% if hotel.rating %}
                         <div class="absolute bottom-2.5 left-3 flex items-center gap-1 text-white">
                             <span class="material-symbols-outlined text-xs" style="font-variation-settings: 'FILL' 1;">star</span>
-                            <span class="text-label-sm font-label-sm font-semibold">4.9</span>
+                            <span class="text-label-sm font-label-sm font-semibold">{{ hotel.rating }}</span>
                         </div>
+                        {% endif %}
                     </div>
                     <div class="px-0.5">
-                        <div class="flex items-center justify-between mb-0.5">
-                            <span class="text-label-md font-label-md text-on-surface font-semibold line-clamp-1">Kempinski Hotel Gold Coast City</span>
-                        </div>
+                        <span class="text-label-md font-label-md text-on-surface font-semibold line-clamp-1">{{ hotel.name }}</span>
                         <span class="text-label-sm font-label-sm text-on-surface-variant flex items-center gap-1">
                             <span class="material-symbols-outlined text-xs">location_on</span>
-                            Gamel Abdul Nasser Avenue, Accra
+                            <span class="line-clamp-1">{{ hotel.address }}</span>
                         </span>
+                        {% if hotel.price_from %}<span class="text-label-sm font-semibold text-primary">from GH₵{{ hotel.price_from|floatformat:"0g" }}/night</span>{% endif %}
                     </div>
                 </a>
-                <a href="{% url 'hotel_details' %}?hotel=3" class="flex flex-col gap-2 group active:scale-[0.97] transition-all">
-                    <div class="relative h-44 rounded-2xl overflow-hidden shadow-md">
-                        <div class="absolute inset-0 bg-cover bg-center group-hover:scale-105 transition-transform duration-500" style="background-image: url('{% static 'frontend/img/acb50fa45400182975c5ad13e56831a3.jpg' %}')"></div>
-                        <div class="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent"></div>
-                        <button class="favorite-btn absolute top-2.5 right-2.5 w-8 h-8 rounded-full card-glass flex items-center justify-center text-on-surface active:scale-90 transition-all" aria-label="Add to favorites">
-                            <span class="material-symbols-outlined text-sm">favorite</span>
-                        </button>
-                        <div class="absolute bottom-2.5 left-3 flex items-center gap-1 text-white">
-                            <span class="material-symbols-outlined text-xs" style="font-variation-settings: 'FILL' 1;">star</span>
-                            <span class="text-label-sm font-label-sm font-semibold">4.8</span>
-                        </div>
-                    </div>
-                    <div class="px-0.5">
-                        <div class="flex items-center justify-between mb-0.5">
-                            <span class="text-label-md font-label-md text-on-surface font-semibold line-clamp-1">Royal Senchi Resort</span>
-                        </div>
-                        <span class="text-label-sm font-label-sm text-on-surface-variant flex items-center gap-1">
-                            <span class="material-symbols-outlined text-xs">location_on</span>
-                            Senchi, Eastern Region
-                        </span>
-                    </div>
-                </a>
+                {% endfor %}
             </div>
+            {% endif %}
+            <a href="{% url 'explore_stays' %}" class="btn btn-outline w-full">See all {{ hotel_total }} stay{{ hotel_total|pluralize }}</a>
         </div>
+        {% else %}
+        <p class="rounded-2xl bg-surface-container p-8 text-center text-on-surface-variant">No stays are listed yet. Please check back soon.</p>
+        {% endif %}
+        {% endwith %}
     </section>
 
-    <!-- Member Perk Banner -->
+    {% if user.is_authenticated %}
     <section class="mb-10">
         <div class="card relative bg-gradient-to-br from-primary-container/10 via-primary-container/5 to-secondary-container/10 p-6 rounded-2xl border border-primary-container/20 overflow-hidden">
-            <div class="absolute -top-6 -right-6 w-24 h-24 bg-secondary-container/20 rounded-full blur-xl"></div>
-            <div class="absolute -bottom-4 -left-4 w-16 h-16 bg-primary-container/10 rounded-full blur-lg"></div>
-
             <div class="flex items-center gap-4 relative z-10">
                 <div class="w-16 h-16 bg-gradient-to-br from-secondary-container to-secondary-fixed rounded-xl flex items-center justify-center shrink-0 shadow-md">
-                    <span class="material-symbols-outlined text-on-secondary-container text-3xl" style="font-variation-settings: 'FILL' 1;">loyalty</span>
+                    <span class="material-symbols-outlined text-on-secondary-container text-3xl" style="font-variation-settings: 'FILL' 1;">luggage</span>
                 </div>
                 <div class="flex-1 min-w-0">
-                    <h3 class="badge badge-secondary mb-1">Member Perk</h3>
-                    <p class="text-body-md font-body-md text-on-surface font-semibold">
-                        {% if display_name %}{{ display_name }}, {% endif %}explore member offers tailored for your next stay in Ghana.
-                    </p>
+                    <h3 class="text-label-md font-label-md text-primary mb-1">Your trips</h3>
+                    <p class="text-body-md font-body-md text-on-surface">See your reservations, payment status and booking details.</p>
                 </div>
-                <a href="{% url 'explore_stays' %}" class="btn btn-icon btn-ghost" aria-label="View member offers">
+                <a href="{% url 'my_bookings' %}" class="btn btn-icon btn-ghost" aria-label="View my bookings">
                     <span class="material-symbols-outlined">arrow_forward</span>
                 </a>
             </div>
         </div>
     </section>
+    {% endif %}
 </main>
 
 <!-- ===== BOTTOM NAVIGATION ===== -->
@@ -267,22 +237,7 @@
     if (searchButton) searchButton.addEventListener('click', doSearch);
     if (searchInput) searchInput.addEventListener('keydown', function(e) { if (e.key === 'Enter') doSearch(); });
 
-    // Favorite buttons toast
-    document.querySelectorAll('.favorite-btn').forEach(function(btn) {
-        btn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            if (window.StayHub) {
-                window.StayHub.Toast.info('Added to favorites');
-            } else {
-                var toast = document.getElementById('app-toast');
-                if (toast) {
-                    toast.textContent = 'Added to favorites';
-                    toast.classList.remove('hidden');
-                    setTimeout(function() { toast.classList.add('hidden'); }, 3200);
-                }
-            }
-        });
-    });
+
 })();
 </script>
 {% endblock %}

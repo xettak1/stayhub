@@ -411,10 +411,19 @@
     if (!HOTEL_ID) return;
     var status = document.getElementById('room-status');
     if (status) status.innerHTML = '<span class="skeleton skeleton-text" style="display:inline-block;width:180px;height:16px"></span>';
-    fetch('{% url "booking_options" %}?hotel=' + encodeURIComponent(HOTEL_ID))
-      .then(function (r) { return r.json(); })
+    // Only rooms free for the whole stay are returned once both dates are set.
+    var params = new URLSearchParams({ hotel: HOTEL_ID });
+    var ci = document.getElementById('check-in').value;
+    var co = document.getElementById('check-out').value;
+    if (ci && co) { params.set('check_in', ci); params.set('check_out', co); }
+    fetch('{% url "booking_options" %}?' + params.toString())
+      .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.detail || 'Failed to load rooms.'); return data; }); })
       .then(function (data) {
         rooms = data.results || [];
+        if (selectedRoomId && !rooms.some(function (rm) { return rm.id === selectedRoomId; })) {
+          selectedRoomId = null;
+          if (window.StayHub) StayHub.Toast.info('Your selected room is not free for those dates. Please pick another.');
+        }
         renderRooms();
         updateSummary();
       })
@@ -445,8 +454,8 @@
     document.getElementById('summary-total').textContent = formatCurrency(total);
   }
 
-  document.getElementById('check-in').addEventListener('change', updateSummary);
-  document.getElementById('check-out').addEventListener('change', updateSummary);
+  document.getElementById('check-in').addEventListener('change', function () { updateSummary(); loadRooms(); });
+  document.getElementById('check-out').addEventListener('change', function () { updateSummary(); loadRooms(); });
 
   // ---------- Client lookup ----------
   var findBtn = document.getElementById('find-client-btn');

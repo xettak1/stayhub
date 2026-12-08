@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "dev": "vite"
+    "dev": "vite",
+    "build:css": "npx --yes tailwindcss@3.4.17 -c frontend/tailwind/tailwind.config.cjs -i frontend/tailwind/input.css -o frontend/static/frontend/css/tailwind.css --minify",
+    "watch:css": "npx --yes tailwindcss@3.4.17 -c frontend/tailwind/tailwind.config.cjs -i frontend/tailwind/input.css -o frontend/static/frontend/css/tailwind.css --watch"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

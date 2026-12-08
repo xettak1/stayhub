@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import Staff
+from apps.guests.models import Guest
 from apps.hotels.models import Hotel
 from apps.reservations.models import Reservation
 from apps.rooms.models import Room, RoomType
@@ -169,11 +170,27 @@ class PublicJourneyTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(registration.status_code, 201)
-        Staff.objects.filter(email="user@example.com").update(two_factor_enabled=True)
+        # Public sign-ups live in the guest table and sign straight in.
+        self.assertTrue(Guest.objects.filter(guest_email="user@example.com").exists())
+        self.assertFalse(Staff.objects.filter(email="user@example.com").exists())
+        guest_login = self.client.post(
+            reverse("api_login"),
+            data=json.dumps({"email": "user@example.com", "password": "SafePass123"}),
+            content_type="application/json",
+        )
+        self.assertEqual(guest_login.status_code, 200)
+        self.assertEqual(guest_login.json()["redirect_url"], "/home/")
+        self.client.logout()
+
+        # Accounts with two-factor enabled are challenged before a session starts.
+        Staff.objects.create_user(
+            username="2fa-login@example.com", email="2fa-login@example.com", password="SafePass123",
+            staff_name="Two Factor", staff_phone="+233201234567", role="guest", two_factor_enabled=True,
+        )
         with patch("frontend.views.secrets.randbelow", return_value=123456), patch("frontend.views._send_verification_sms") as send_sms:
             login = self.client.post(
                 reverse("api_login"),
-                data=json.dumps({"email": "user@example.com", "password": "SafePass123"}),
+                data=json.dumps({"email": "2fa-login@example.com", "password": "SafePass123"}),
                 content_type="application/json",
             )
         self.assertEqual(login.status_code, 202)
@@ -221,8 +238,10 @@ class PublicJourneyTests(TestCase):
             content_type="application/json",
         )
         response = self.client.post(reverse("password_reset"), {"email": "reset@example.com"})
-        self.assertRedirects(response, reverse("password_reset_done"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["sent"])
         self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["reset@example.com"])
 
     @override_settings(
         GOOGLE_OAUTH_CLIENT_ID="test-client.apps.googleusercontent.com",
@@ -310,19 +329,25 @@ class PublicJourneyTests(TestCase):
         )
         self.assertEqual(response.status_code, 201)
         self.room.refresh_from_db()
-        self.assertEqual(self.room.status, Room.RoomStatus.RESERVED)
+        # A future booking does not change the room's current status.
+        self.assertEqual(self.room.status, Room.RoomStatus.AVAILABLE)
         self.assertEqual(Reservation.objects.count(), 1)
 
-        duplicate = self.client.post(
-            reverse("create_booking"),
-            data=json.dumps({
-                "guest_name": "Booking Guest", "guest_email": "guest@example.com", "guest_phone": "+233201234567",
-                "id_number": "P1234567", "nationality": "Testland", "room_id": self.room.id,
-                "check_in": "2027-06-10T14:00:00Z", "check_out": "2027-06-11T11:00:00Z",
-            }),
-            content_type="application/json",
-        )
-        self.assertEqual(duplicate.status_code, 409)
+        def book(check_in, check_out):
+            return self.client.post(
+                reverse("create_booking"),
+                data=json.dumps({
+                    "guest_name": "Booking Guest", "guest_email": "guest@example.com", "guest_phone": "+233201234567",
+                    "id_number": "P1234567", "nationality": "Testland", "room_id": self.room.id,
+                    "check_in": check_in, "check_out": check_out,
+                }),
+                content_type="application/json",
+            )
+
+        # Overlapping dates are refused...
+        self.assertEqual(book("2027-06-03T14:00:00Z", "2027-06-05T11:00:00Z").status_code, 409)
+        # ...but the same room is still bookable for other dates.
+        self.assertEqual(book("2027-06-10T14:00:00Z", "2027-06-11T11:00:00Z").status_code, 201)
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -406,8 +431,7 @@ class BookingJourneyTests(TestCase):
 
         # Anonymous is denied.
         denied = self.client.get(url)
-        self.assertEqual(denied.status_code, 200)
-        self.assertContains(denied, "Access Denied")
+        self.assertContains(denied, "Access Denied", status_code=403)
 
         # Owner sees the full details.
         self.client.force_login(self._guest_user(self.guest_email))
@@ -420,7 +444,7 @@ class BookingJourneyTests(TestCase):
         # A different guest is denied.
         self.client.force_login(self._guest_user("someone-else@example.com", "Someone Else"))
         denied = self.client.get(url)
-        self.assertContains(denied, "Access Denied")
+        self.assertContains(denied, "Access Denied", status_code=403)
 
         # A manager at the same hotel can view.
         manager = Staff.objects.create_user(
@@ -480,7 +504,8 @@ class WalkinBookingTests(TestCase):
         )
         self.client.force_login(guest)
         denied = self.client.get(reverse("walkin_booking"))
-        self.assertContains(denied, "Access Denied")
+        # Guests are sent back to their own home rather than shown staff pages.
+        self.assertRedirects(denied, reverse("guest_home"), fetch_redirect_response=False)
 
         # A receptionist sees the walk-in client structure.
         self.client.force_login(self.receptionist)
@@ -510,6 +535,7 @@ class WalkinBookingTests(TestCase):
         self.assertTrue(any(r["id"] == self.room.id for r in scoped))
         self.assertFalse(any(r["id"] == other_room.id for r in scoped))
 
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_dummy")
     def test_mobile_money_checkout_payload(self):
         booking = self.client.post(
             reverse("create_booking"),
@@ -778,19 +804,26 @@ class StaffDashboardOperationsTests(TestCase):
             self.assertIn("sidebar hide-mobile", response.content.decode(), url)
 
     def test_assign_checkin_checkout_lifecycle(self):
-        reservation = self._make_reservation()
+        reservation = self._make_reservation(status="Confirmed")
 
         # No room yet -> check-in is rejected
         denied = self._post("/staff-api/checkin/", {"reservation_id": reservation.id}, self.receptionist)
         self.assertEqual(denied.status_code, 409)
 
-        # Assign the room
+        # Assign the room (free for these dates; its current status is unchanged)
         assign = self._post("/staff-api/assign-room/", {
             "reservation_id": reservation.id, "room_id": self.room.id,
         }, self.receptionist)
         self.assertEqual(assign.status_code, 200)
         self.room.refresh_from_db()
-        self.assertEqual(self.room.status, "RESERVED")
+        self.assertEqual(self.room.status, "AVAILABLE")
+
+        # The room is still dirty from setUp -> not ready for check-in
+        dirty = self._post("/staff-api/checkin/", {"reservation_id": reservation.id}, self.receptionist)
+        self.assertEqual(dirty.status_code, 409)
+        self.assertIn("not ready", dirty.json()["detail"])
+        self.room.housekeeping_status = "CLEAN"
+        self.room.save(update_fields=["housekeeping_status"])
 
         # Check in
         checkin = self._post("/staff-api/checkin/", {"reservation_id": reservation.id}, self.receptionist)

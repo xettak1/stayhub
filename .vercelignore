@@ -1,0 +1,14 @@
+# Keep the serverless bundle small: only the Django app is deployed.
+venv/
+.venv/
+venv_old_py311/
+node_modules/
+mobile-app/
+media/
+staticfiles/
+db.sqlite3
+staff_backup.json
+report/
+**/__pycache__/
+*.log
+.env

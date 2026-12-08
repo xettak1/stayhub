@@ -123,8 +123,44 @@ class Maintenance(models.Model):
         default=MaintenanceStatus.OPEN,
     )
 
+    ACTIVE_STATUSES = (MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS)
+
     class Meta:
         db_table = "maintenance"
 
     def __str__(self):
         return f"Maintenance #{self.pk} — Room {self.room.room_number} [{self.status}]"
+
+    def save(self, *args, **kwargs):
+        if self.hotel_id is None and self.room_id:
+            self.hotel_id = Room.objects.filter(pk=self.room_id).values_list("hotel_id", flat=True).first()
+            if "update_fields" in kwargs and kwargs["update_fields"] is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"hotel"}
+        super().save(*args, **kwargs)
+        sync_room_maintenance_status(self.room_id)
+
+    def delete(self, *args, **kwargs):
+        room_id = self.room_id
+        result = super().delete(*args, **kwargs)
+        sync_room_maintenance_status(room_id)
+        return result
+
+
+def sync_room_maintenance_status(room_id):
+    """Keep Room.status in step with its maintenance tasks.
+
+    An open/in-progress task takes a vacant room out of service; once the
+    last active task is resolved or closed the room becomes available
+    again. Occupied rooms are left alone so a guest is never displaced —
+    the room is flagged when they check out (see checkout operation).
+    """
+    room = Room.objects.filter(pk=room_id).first()
+    if room is None:
+        return
+    has_active = Maintenance.objects.filter(room_id=room_id, status__in=Maintenance.ACTIVE_STATUSES).exists()
+    if has_active and room.status == Room.RoomStatus.AVAILABLE:
+        room.status = Room.RoomStatus.MAINTENANCE
+        room.save(update_fields=["status"])
+    elif not has_active and room.status == Room.RoomStatus.MAINTENANCE:
+        room.status = Room.RoomStatus.AVAILABLE
+        room.save(update_fields=["status"])
