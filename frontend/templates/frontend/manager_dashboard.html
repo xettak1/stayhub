@@ -1,239 +1,130 @@
 {% extends "frontend/base.html" %}
-{% load static %}
-{% block title %}StayHub | Manager Dashboard{% endblock %}
+{% load humanize %}
+{% block title %}StayHub | Manager{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-20{% endblock %}
 {% block content %}
 {% include "frontend/components/_staff_sidebar.html" %}
-<!-- ===== TOP HEADER ===== -->
-<header class="fixed top-0 w-full z-50 bg-surface/80 backdrop-blur-md shadow-sm md:left-[260px] md:right-0 md:w-auto">
-  <div class="flex items-center justify-between px-4 h-16 max-w-6xl mx-auto">
-    <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shadow-md">
-        <span class="material-symbols-outlined text-white text-xl">hotel_class</span>
-      </div>
-      <div>
-        <h1 class="font-headline-md text-headline-md text-primary font-bold leading-tight">StayHub</h1>
-        <p class="text-[10px] text-on-surface-variant uppercase tracking-wider">Manager Dashboard</p>
-      </div>
-    </div>
-    <div class="flex items-center gap-2">
-      <a href="{% url 'profile' %}" class="btn btn-icon btn-ghost" aria-label="Profile">
-        <span class="material-symbols-outlined">person</span>
-      </a>
-      <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out">
-        <span class="material-symbols-outlined">logout</span>
-      </a>
-    </div>
-  </div>
-</header>
+{% include "frontend/components/_staff_topbar.html" with title=hotel.hotel_name|default:"StayHub" subtitle="Manager · Hotel overview" icon="insights" %}
 
 <main class="pt-20 pb-8 px-4 max-w-6xl mx-auto md:ml-[260px]">
-  <!-- Welcome -->
   <section class="mb-6">
-    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Good {{ request.user.staff_name|default:"Admin" }}</h2>
-    <p class="text-on-surface-variant">Here's what's happening at your hotel today.</p>
+    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">How {{ hotel.hotel_name|default:"the hotel" }} is doing</h2>
+    <p class="text-on-surface-variant">Your hotel at a glance. Your team handles check-ins, payments and cleaning; you keep an eye on the numbers, the team and repairs.</p>
   </section>
 
-  <!-- KPI Cards -->
+  {% if alerts %}
+  <section class="card p-5 mb-6 border-l-4 border-error">
+    <h3 class="font-semibold mb-2 flex items-center gap-2"><span class="material-symbols-outlined text-error">priority_high</span> Needs your attention</h3>
+    <ul class="space-y-1 text-sm">{% for alert in alerts %}<li>{{ alert.message }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  <!-- Performance -->
   <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
     <div class="card p-4">
-      <div class="flex items-center gap-2 text-primary mb-1">
-        <span class="material-symbols-outlined text-lg">login</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Check-ins</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ today_checkins|length }}</p>
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Occupancy tonight</p>
+      <p class="text-2xl font-bold">{{ occupancy_percent }}%</p>
+      <p class="text-xs text-on-surface-variant">{{ occupied_rooms }} of {{ sellable_rooms }} rooms</p>
     </div>
     <div class="card p-4">
-      <div class="flex items-center gap-2 text-primary mb-1">
-        <span class="material-symbols-outlined text-lg">logout</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Check-outs</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ today_checkouts|length }}</p>
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Collected this month</p>
+      <p class="text-2xl font-bold">GH₵{{ revenue_month|floatformat:2|intcomma }}</p>
+      <p class="text-xs text-on-surface-variant">GH₵{{ revenue_today|floatformat:2|intcomma }} today</p>
     </div>
     <div class="card p-4">
-      <div class="flex items-center gap-2 text-primary mb-1">
-        <span class="material-symbols-outlined text-lg">meeting_room</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Available</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ available_rooms }}</p>
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Outstanding</p>
+      <p class="text-2xl font-bold {% if outstanding_total > 0 %}text-error{% endif %}">GH₵{{ outstanding_total|floatformat:2|intcomma }}</p>
+      <p class="text-xs text-on-surface-variant">still owed by guests</p>
     </div>
     <div class="card p-4">
-      <div class="flex items-center gap-2 text-primary mb-1">
-        <span class="material-symbols-outlined text-lg">build</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Maintenance</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ recent_maintenance|length }}</p>
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Next 7 days</p>
+      <p class="text-2xl font-bold">{{ upcoming_week }}</p>
+      <p class="text-xs text-on-surface-variant">arrivals booked</p>
     </div>
   </section>
 
-  <!-- Quick Actions -->
-  <section class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-    <a href="{% url 'booking' %}" class="btn btn-primary py-4 rounded-xl flex items-center justify-center gap-2 shadow-lg">
-      <span class="material-symbols-outlined">add</span>
-      <span>New Booking</span>
-    </a>
-    <a href="{% url 'admin_management' %}" class="btn btn-secondary py-4 rounded-xl flex items-center justify-center gap-2 shadow-lg">
-      <span class="material-symbols-outlined">admin_panel_settings</span>
-      <span>Manage Property</span>
-    </a>
-    <a href="{% url 'explore_stays' %}" class="btn btn-outline py-4 rounded-xl flex items-center justify-center gap-2">
-      <span class="material-symbols-outlined">search</span>
-      <span>View Stays</span>
-    </a>
+  <!-- Rooms right now -->
+  <section class="card p-5 mb-6">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Rooms right now</h3>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+      <div class="rounded-xl bg-green-50 dark:bg-green-900/20 p-3"><p class="text-2xl font-bold text-green-700">{{ board.ready }}</p><p class="text-xs">Ready to sell</p></div>
+      <div class="rounded-xl bg-amber-50 dark:bg-amber-900/20 p-3"><p class="text-2xl font-bold text-amber-700">{{ board.dirty }}</p><p class="text-xs">Being cleaned</p></div>
+      <div class="rounded-xl bg-blue-50 dark:bg-blue-900/20 p-3"><p class="text-2xl font-bold text-blue-700">{{ board.occupied }}</p><p class="text-xs">Occupied</p></div>
+      <div class="rounded-xl bg-red-50 dark:bg-red-900/20 p-3"><p class="text-2xl font-bold text-red-700">{{ board.maintenance }}</p><p class="text-xs">Out of order</p></div>
+    </div>
   </section>
 
-  <!-- Today's Arrivals & Departures -->
+  <!-- Today's movement (read-only: the front desk acts on these) -->
   <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
     <div class="card p-5">
-      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
-        <span class="material-symbols-outlined text-lg">login</span> Today's Arrivals
+      <h3 class="font-semibold mb-3 flex items-center justify-between">
+        <span class="flex items-center gap-2"><span class="material-symbols-outlined text-primary">login</span> Arriving today</span>
+        <span class="badge badge-outline">{{ arrivals_count }}</span>
       </h3>
-      <div class="space-y-2">
-        {% for reservation in today_checkins %}
-        <a href="{% url 'reservation_detail' reservation_id=reservation.id %}" class="flex items-center justify-between py-2 border-b border-outline-variant/20 group">
-          <div>
-            <p class="font-medium text-on-surface">{{ reservation.guest.guest_name }}</p>
-            <p class="text-xs text-on-surface-variant">#{{ reservation.id }} · {{ reservation.check_in|date:"H:i" }}</p>
-          </div>
-          <span class="flex items-center gap-2">
-            <span class="badge badge-success text-[10px]">Arriving</span>
-            <span class="material-symbols-outlined text-sm text-on-surface-variant group-hover:text-primary transition-colors">chevron_right</span>
-          </span>
-        </a>
-        {% empty %}
-        <p class="text-sm text-on-surface-variant text-center py-4">No arrivals scheduled today.</p>
-        {% endfor %}
-      </div>
+      {% for r in arrivals %}
+      <a href="{% url 'reservation_detail' reservation_id=r.id %}" class="flex justify-between py-2 border-b border-outline-variant/20 text-sm hover:text-primary">
+        <span>{{ r.guest.guest_name }}</span>
+        <span class="badge {% if r.status == 'Confirmed' %}badge-success{% else %}badge-warning{% endif %} text-[10px]">{{ r.get_status_display }}</span>
+      </a>
+      {% empty %}<p class="text-sm text-on-surface-variant py-3 text-center">No arrivals today.</p>{% endfor %}
     </div>
     <div class="card p-5">
-      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
-        <span class="material-symbols-outlined text-lg">logout</span> Today's Departures
+      <h3 class="font-semibold mb-3 flex items-center justify-between">
+        <span class="flex items-center gap-2"><span class="material-symbols-outlined text-primary">logout</span> Leaving today</span>
+        <span class="badge badge-outline">{{ departures_count }}</span>
       </h3>
-      <div class="space-y-2">
-        {% for reservation in today_checkouts %}
-        <a href="{% url 'reservation_detail' reservation_id=reservation.id %}" class="flex items-center justify-between py-2 border-b border-outline-variant/20 group">
-          <div>
-            <p class="font-medium text-on-surface">{{ reservation.guest.guest_name }}</p>
-            <p class="text-xs text-on-surface-variant">#{{ reservation.id }} · {{ reservation.check_out|date:"H:i" }}</p>
-          </div>
-          <span class="flex items-center gap-2">
-            <span class="badge badge-warning text-[10px]">Departing</span>
-            <span class="material-symbols-outlined text-sm text-on-surface-variant group-hover:text-primary transition-colors">chevron_right</span>
-          </span>
-        </a>
-        {% empty %}
-        <p class="text-sm text-on-surface-variant text-center py-4">No departures scheduled today.</p>
+      {% for r in departures %}
+      <a href="{% url 'reservation_detail' reservation_id=r.id %}" class="flex justify-between py-2 border-b border-outline-variant/20 text-sm hover:text-primary">
+        <span>{{ r.guest.guest_name }}</span><span class="text-xs text-on-surface-variant">{{ r.check_out|date:"H:i" }}</span>
+      </a>
+      {% empty %}<p class="text-sm text-on-surface-variant py-3 text-center">No departures today.</p>{% endfor %}
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+    <!-- Repairs: managers sign off resolved work -->
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Repairs</h3>
+      {% if resolved_tasks %}
+      <p class="text-xs uppercase tracking-wider text-on-surface-variant mb-2">Fixed, waiting for your sign-off</p>
+      {% for task in resolved_tasks %}
+      <div class="flex items-center justify-between py-2 border-b border-outline-variant/20 text-sm">
+        <div><p class="font-medium">Room {{ task.room.room_number }}</p><p class="text-xs text-on-surface-variant">{{ task.issue|truncatechars:50 }}</p></div>
+        <button class="btn btn-primary btn-sm" data-action="{% url 'staff_maintenance_update' %}" data-payload='{"task_id": {{ task.pk }}, "status": "CLOSED"}'>Sign off</button>
+      </div>
+      {% endfor %}
+      {% endif %}
+      <p class="text-xs uppercase tracking-wider text-on-surface-variant mt-3 mb-2">Still open</p>
+      {% for task in open_tasks %}
+      <div class="flex items-center justify-between py-2 border-b border-outline-variant/20 text-sm">
+        <div><p class="font-medium">Room {{ task.room.room_number }}</p><p class="text-xs text-on-surface-variant">{{ task.issue|truncatechars:50 }} · reported {{ task.report_date|naturalday }}</p></div>
+        <span class="badge {% if task.status == 'OPEN' %}badge-error{% else %}badge-warning{% endif %} text-[10px]">{{ task.get_status_display }}</span>
+      </div>
+      {% empty %}<p class="text-sm text-on-surface-variant py-2">Nothing open.</p>{% endfor %}
+    </div>
+
+    <!-- Team and guests -->
+    <div class="space-y-4">
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-headline-md text-headline-md text-primary font-bold">Your team</h3>
+          <a href="{% url 'admin_management' %}" class="text-sm text-primary font-semibold hover:underline">Manage</a>
+        </div>
+        <ul class="text-sm divide-y divide-outline-variant/10">
+          {% for label, count in team_by_role %}<li class="flex justify-between py-1.5"><span>{{ label }}</span><span class="font-semibold">{{ count }}</span></li>{% endfor %}
+        </ul>
+      </div>
+      <div class="card p-5">
+        <h3 class="font-headline-md text-headline-md text-primary font-bold mb-1">Guest feedback</h3>
+        <p class="text-sm text-on-surface-variant mb-3">{% if rating_count %}{{ rating_avg|floatformat:1 }} / 5 from {{ rating_count }} review{{ rating_count|pluralize }}{% else %}No reviews yet.{% endif %}</p>
+        {% for fb in recent_feedback %}
+        <blockquote class="text-sm border-l-2 border-primary/40 pl-3 mb-2">“{{ fb.comments|default:"No comment"|truncatechars:90 }}” <span class="text-xs text-on-surface-variant">— {{ fb.guest.guest_name }}, {{ fb.rating }}/5</span></blockquote>
         {% endfor %}
       </div>
-    </div>
-  </section>
-
-  <!-- Stats Overview -->
-  <section class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-    <div class="card p-5 text-center">
-      <span class="material-symbols-outlined text-3xl text-primary mb-2" style="font-variation-settings:'FILL'1;">badge</span>
-      <p class="text-3xl font-bold text-on-surface">{{ total_staff|default:0 }}</p>
-      <p class="text-sm text-on-surface-variant">Staff Members</p>
-    </div>
-    <div class="card p-5 text-center">
-      <span class="material-symbols-outlined text-3xl text-primary mb-2" style="font-variation-settings:'FILL'1;">meeting_room</span>
-      <p class="text-3xl font-bold text-on-surface">{{ total_rooms|default:0 }}</p>
-      <p class="text-sm text-on-surface-variant">Total Rooms</p>
-    </div>
-    <div class="card p-5 text-center">
-      <span class="material-symbols-outlined text-3xl text-primary mb-2" style="font-variation-settings:'FILL'1;">book_online</span>
-      <p class="text-3xl font-bold text-on-surface">{{ total_reservations|default:0 }}</p>
-      <p class="text-sm text-on-surface-variant">Reservations</p>
-    </div>
-  </section>
-
-  <!-- Recent Reservations -->
-  <section class="card p-5 mb-6">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="font-headline-md text-headline-md text-primary font-bold">Recent Reservations</h3>
-      <a href="{% url 'staff_reservations' %}" class="text-sm text-primary font-semibold hover:underline">View All</a>
-    </div>
-    <div class="overflow-x-auto">
-      <table class="w-full text-left">
-        <thead>
-          <tr class="text-xs text-on-surface-variant uppercase border-b border-outline-variant/20">
-            <th class="pb-2 font-semibold">Guest</th>
-            <th class="pb-2 font-semibold">Room</th>
-            <th class="pb-2 font-semibold">Status</th>
-            <th class="pb-2 font-semibold text-right">Action</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-outline-variant/10">
-          {% for reservation in recent_reservations %}
-          <tr class="hover:bg-surface-container-low transition-colors">
-            <td class="py-3">
-              <p class="font-medium text-sm">{{ reservation.guest.guest_name }}</p>
-              <p class="text-xs text-on-surface-variant">#{{ reservation.id }}</p>
-            </td>
-            <td class="py-3 text-sm">{{ reservation.hotel.hotel_name|default:"-" }}</td>
-            <td class="py-3">
-              <span class="badge {% if reservation.status == 'Confirmed' %}badge-success{% elif reservation.status == 'Pending' %}badge-warning{% elif reservation.status == 'Cancelled' %}badge-error{% else %}badge-outline{% endif %} text-[10px]">
-                {{ reservation.status }}
-              </span>
-            </td>
-            <td class="py-3 text-right">
-              <a href="{% url 'reservation_detail' reservation_id=reservation.id %}" class="text-primary text-sm font-semibold hover:underline">View Details</a>
-            </td>
-          </tr>
-          {% empty %}
-          <tr><td colspan="4" class="py-6 text-center text-sm text-on-surface-variant">No reservations yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- Maintenance Tasks -->
-  <section class="card p-5">
-    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
-      <span class="material-symbols-outlined text-lg">build</span> Open Maintenance
-    </h3>
-    <div class="space-y-2">
-      {% for task in recent_maintenance %}
-      <div class="flex items-center justify-between py-2 border-b border-outline-variant/20">
-        <div>
-          <p class="font-medium text-sm text-on-surface">Room {{ task.room.room_number }}</p>
-          <p class="text-xs text-on-surface-variant">{{ task.issue|truncatechars:40 }}</p>
-        </div>
-        <span class="badge {% if task.status == 'OPEN' %}badge-error{% elif task.status == 'IN_PROGRESS' %}badge-warning{% else %}badge-outline{% endif %} text-[10px]">
-          {{ task.status|title }}
-        </span>
-      </div>
-      {% empty %}
-      <p class="text-sm text-on-surface-variant text-center py-4">No open maintenance tasks.</p>
-      {% endfor %}
     </div>
   </section>
 </main>
 
-<!-- ===== BOTTOM NAV ===== -->
-<nav class="hide-desktop fixed bottom-0 w-full z-50 bg-surface border-t border-outline-variant/20 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-  <div class="flex items-center justify-around h-16 max-w-lg mx-auto">
-    <a href="{% url 'manager_dashboard' %}" class="flex flex-col items-center gap-0.5 text-primary">
-      <span class="material-symbols-outlined" style="font-variation-settings:'FILL'1;">dashboard</span>
-      <span class="text-[10px] font-semibold">Dashboard</span>
-    </a>
-    <a href="{% url 'admin_management' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">admin_panel_settings</span>
-      <span class="text-[10px] font-semibold">Manage</span>
-    </a>
-    <a href="{% url 'booking' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">calendar_add_on</span>
-      <span class="text-[10px] font-semibold">Bookings</span>
-    </a>
-    <a href="{% url 'explore_stays' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">search</span>
-      <span class="text-[10px] font-semibold">Explore</span>
-    </a>
-    <a href="{% url 'profile' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">person</span>
-      <span class="text-[10px] font-semibold">Profile</span>
-    </a>
-  </div>
-</nav>
+{% include "frontend/components/_staff_bottom_nav.html" %}
+{% include "frontend/components/_staff_actions_js.html" %}
 {% endblock %}

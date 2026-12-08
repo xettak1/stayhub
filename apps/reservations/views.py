@@ -3,7 +3,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.viewsets import ModelViewSet
 
 from apps.common.mixins import BranchScopedQuerysetMixin, PinToUserHotelMixin
-from apps.common.permissions import OperationsStaffCanWrite
+from apps.common import roles
+from apps.common.permissions import HasDuty
 
 from .booking import BookingError, lifecycle
 from .models import Reservation, RoomReservation
@@ -13,7 +14,9 @@ from .serializers import ReservationSerializer, RoomReservationSerializer
 class ReservationViewSet(BranchScopedQuerysetMixin, PinToUserHotelMixin, ModelViewSet):
 	queryset = Reservation.objects.select_related("guest").prefetch_related("room_reservations__room")
 	serializer_class = ReservationSerializer
-	permission_classes = [OperationsStaffCanWrite]
+	permission_classes = [HasDuty]
+	read_duties = (roles.VIEW_RESERVATIONS,)
+	write_duties = (roles.FRONT_DESK,)
 	filter_backends = [DjangoFilterBackend]
 	filterset_fields = ["guest", "status", "check_in", "check_out", "booking_date"]
 
@@ -24,7 +27,9 @@ class RoomReservationViewSet(BranchScopedQuerysetMixin, ModelViewSet):
 
 	queryset = RoomReservation.objects.select_related("resv", "room", "room__hotel", "room__room_type").all()
 	serializer_class = RoomReservationSerializer
-	permission_classes = [OperationsStaffCanWrite]
+	permission_classes = [HasDuty]
+	read_duties = (roles.VIEW_RESERVATIONS,)
+	write_duties = (roles.FRONT_DESK,)
 	http_method_names = ["get", "post", "delete", "head", "options"]
 	filter_backends = [DjangoFilterBackend]
 	filterset_fields = ["resv", "room"]

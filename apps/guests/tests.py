@@ -165,7 +165,7 @@ class GuestStaffAccountTests(TestCase):
     def test_guest_home_redirects_staff_to_dashboard(self):
         """Staff users (admin, receptionist, etc.) are redirected to their dashboards."""
         for role, dashboard_path in [
-            ("admin", "/manager/"),
+            ("admin", "/admin-dashboard/"),
             ("manager", "/manager/"),
             ("receptionist", "/receptionist/"),
             ("accountant", "/accountant/"),
@@ -184,6 +184,7 @@ class GuestStaffAccountTests(TestCase):
             self.assertRedirects(
                 response, dashboard_path,
                 msg_prefix=f"Role '{role}' should redirect to '{dashboard_path}'",
+                fetch_redirect_response=False,
             )
             self.client.logout()
 

@@ -1,292 +1,135 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load humanize %}
 {% block title %}StayHub | Housekeeping{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-20{% endblock %}
 {% block content %}
 {% include "frontend/components/_staff_sidebar.html" %}
-<!-- ===== TOP HEADER ===== -->
-<header class="fixed top-0 w-full z-50 bg-surface/80 backdrop-blur-md shadow-sm md:left-[260px] md:right-0 md:w-auto">
-  <div class="flex items-center justify-between px-4 h-16 max-w-6xl mx-auto">
-    <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shadow-md">
-        <span class="material-symbols-outlined text-white text-xl">cleaning_services</span>
-      </div>
-      <div>
-        <h1 class="font-headline-md text-headline-md text-primary font-bold leading-tight">StayHub</h1>
-        <p class="text-[10px] text-on-surface-variant uppercase tracking-wider">Housekeeping</p>
-      </div>
-    </div>
-    <div class="flex items-center gap-2">
-      <a href="{% url 'profile' %}" class="btn btn-icon btn-ghost" aria-label="Profile">
-        <span class="material-symbols-outlined">person</span>
-      </a>
-      <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out">
-        <span class="material-symbols-outlined">logout</span>
-      </a>
-    </div>
-  </div>
-</header>
+{% include "frontend/components/_staff_topbar.html" with title="Housekeeping" subtitle="Rooms · Cleaning & repairs" icon="cleaning_services" %}
 
 <main class="pt-20 pb-8 px-4 max-w-6xl mx-auto md:ml-[260px]">
-  <!-- Welcome -->
   <section class="mb-6">
-    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Housekeeping Tasks</h2>
-    <p class="text-on-surface-variant">Room cleaning and maintenance status overview.</p>
+    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Today's rounds</h2>
+    <p class="text-on-surface-variant">Clean, inspect, and report anything broken. Rooms with a guest arriving today come first.</p>
   </section>
 
-  <!-- KPI Cards -->
   <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-    <div class="card p-4">
-      <div class="flex items-center gap-2 text-red-600 mb-1">
-        <span class="material-symbols-outlined text-lg">warning</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Dirty</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ dirty_rooms|length }}</p>
-    </div>
-    <div class="card p-4">
-      <div class="flex items-center gap-2 text-green-600 mb-1">
-        <span class="material-symbols-outlined text-lg">check_circle</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Clean</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ clean_rooms|length }}</p>
-    </div>
-    <div class="card p-4">
-      <div class="flex items-center gap-2 text-amber-600 mb-1">
-        <span class="material-symbols-outlined text-lg">sync</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Inspected</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ inspected_rooms|length }}</p>
-    </div>
-    <div class="card p-4">
-      <div class="flex items-center gap-2 text-primary mb-1">
-        <span class="material-symbols-outlined text-lg">build</span>
-        <span class="text-xs text-on-surface-variant uppercase tracking-wider">Maintenance</span>
-      </div>
-      <p class="text-2xl font-bold text-on-surface">{{ maintenance_tasks|length }}</p>
-    </div>
+    <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">To clean</p><p class="text-2xl font-bold {% if to_clean %}text-error{% endif %}">{{ to_clean|length }}</p></div>
+    <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">To inspect</p><p class="text-2xl font-bold">{{ to_inspect|length }}</p></div>
+    <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">Ready to sell</p><p class="text-2xl font-bold text-emerald-700">{{ ready_count }}</p></div>
+    <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">Open repairs</p><p class="text-2xl font-bold {% if open_task_count %}text-amber-600{% endif %}">{{ open_task_count }}</p></div>
   </section>
 
-  <!-- Quick Actions -->
-  <section class="grid grid-cols-2 gap-3 mb-6">
-    <button class="btn btn-primary py-4 rounded-xl flex items-center justify-center gap-2 shadow-lg" data-open-housekeeping="DIRTY">
-      <span class="material-symbols-outlined">cleaning_services</span>
-      <span>Clean Room</span>
-    </button>
-    <button class="btn btn-outline py-4 rounded-xl flex items-center justify-center gap-2" data-open-housekeeping="CLEAN">
-      <span class="material-symbols-outlined">verified</span>
-      <span>Inspect</span>
-    </button>
-  </section>
-
-  <!-- Rooms Needing Cleaning -->
-  <section class="card p-5 mb-4">
-    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
-      <span class="material-symbols-outlined text-lg text-red-600" style="font-variation-settings:'FILL'1;">warning</span> Needs Cleaning
-    </h3>
-    <div class="space-y-2">
-      {% for room in dirty_rooms %}
-      <div class="flex items-center justify-between py-3 border-b border-outline-variant/20">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center text-red-700 font-bold text-sm">
-            {{ room.room_number|slice:"0:2"|upper }}
-          </div>
-          <div>
-            <p class="font-medium text-on-surface">Room {{ room.room_number }}</p>
-            <p class="text-xs text-on-surface-variant">{{ room.room_type.type_name|default:"Standard" }} · {{ room.hotel.hotel_name|default:"-" }}</p>
-          </div>
+  {% if "housekeeping_status" in duties %}
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Needs cleaning</h3>
+      {% for room in to_clean %}
+      <div class="flex items-center justify-between py-2 border-b border-outline-variant/15">
+        <div>
+          <p class="font-semibold">Room {{ room.room_number }}
+            {% if room.guest_arriving %}<span class="badge badge-error text-[10px] ml-1">Guest arriving today</span>{% endif %}</p>
+          <p class="text-xs text-on-surface-variant">{{ room.room_type.type_name|default:"" }}</p>
         </div>
-        <button class="btn btn-primary btn-sm" data-housekeeping-update="{{ room.pk }}" data-new-status="CLEAN" data-room-label="{{ room.room_number }}">
-          Mark Clean
-        </button>
+        <button class="btn btn-primary btn-sm" data-action="{% url 'staff_housekeeping_update' %}"
+                data-payload='{"room_id": {{ room.pk }}, "status": "CLEAN"}'>Mark clean</button>
       </div>
-      {% empty %}
-      <p class="text-sm text-green-600 text-center py-4 font-medium">All rooms are clean.</p>
-      {% endfor %}
+      {% empty %}<p class="text-sm text-on-surface-variant">No dirty rooms. Nice work.</p>{% endfor %}
+    </div>
+
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Cleaned, waiting for inspection</h3>
+      {% for room in to_inspect %}
+      <div class="flex items-center justify-between py-2 border-b border-outline-variant/15">
+        <p class="font-semibold">Room {{ room.room_number }} <span class="text-xs font-normal text-on-surface-variant">{{ room.room_type.type_name|default:"" }}</span></p>
+        <div class="flex gap-2">
+          <button class="btn btn-ghost btn-sm" data-action="{% url 'staff_housekeeping_update' %}"
+                  data-payload='{"room_id": {{ room.pk }}, "status": "DIRTY"}' data-confirm="Send Room {{ room.room_number }} back for cleaning?">Redo</button>
+          <button class="btn btn-primary btn-sm" data-action="{% url 'staff_housekeeping_update' %}"
+                  data-payload='{"room_id": {{ room.pk }}, "status": "INSPECTED"}'>Passed</button>
+        </div>
+      </div>
+      {% empty %}<p class="text-sm text-on-surface-variant">Nothing waiting for inspection.</p>{% endfor %}
     </div>
   </section>
 
-  <!-- Maintenance Tasks -->
-  <section class="card p-5 mb-4">
-    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
-      <span class="material-symbols-outlined text-lg">build</span> Maintenance Tasks
-    </h3>
-    <div class="space-y-2">
-      {% for task in maintenance_tasks %}
-      <div class="flex items-center justify-between py-3 border-b border-outline-variant/20">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-700">
-            <span class="material-symbols-outlined text-lg">build</span>
-          </div>
-          <div>
-            <p class="font-medium text-sm text-on-surface">Room {{ task.room.room_number }}</p>
-            <p class="text-xs text-on-surface-variant">{{ task.issue|truncatechars:50 }}</p>
-          </div>
+  <section class="card p-5 mb-6">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-1">Check-outs today</h3>
+    <p class="text-xs text-on-surface-variant mb-3">These rooms turn over today; they become dirty when the guest checks out.</p>
+    <div class="flex flex-wrap gap-2">
+      {% for room in turnovers %}<span class="badge badge-warning">Room {{ room.room_number }}</span>
+      {% empty %}<p class="text-sm text-on-surface-variant">No departures today.</p>{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if "maintenance" in duties %}
+  <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+    <div class="card p-5 lg:col-span-2">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Repairs</h3>
+      {% for task in tasks %}
+      <div class="flex items-start justify-between gap-3 py-2 border-b border-outline-variant/15">
+        <div>
+          <p class="font-semibold">Room {{ task.room.room_number }}
+            <span class="badge {% if task.status == 'OPEN' %}badge-error{% elif task.status == 'IN_PROGRESS' %}badge-warning{% else %}badge-success{% endif %} text-[10px] ml-1">{{ task.get_status_display }}</span></p>
+          <p class="text-sm">{{ task.issue }}</p>
+          <p class="text-xs text-on-surface-variant">Reported {{ task.report_date|naturalday }}{% if task.staff %} by {{ task.staff.get_full_name|default:task.staff.username }}{% endif %}</p>
         </div>
-        <div class="flex items-center gap-2">
-          <span class="badge {% if task.status == 'OPEN' %}badge-error{% elif task.status == 'IN_PROGRESS' %}badge-warning{% else %}badge-outline{% endif %} text-[10px]">
-            {{ task.status|title }}
-          </span>
+        <div class="shrink-0">
           {% if task.status == 'OPEN' %}
-          <button class="btn btn-outline btn-sm" data-maintenance-update="{{ task.pk }}" data-new-status="IN_PROGRESS" data-room-label="{{ task.room.room_number }}">Start</button>
-          {% endif %}
-          {% if task.status == 'IN_PROGRESS' %}
-          <button class="btn btn-primary btn-sm" data-maintenance-update="{{ task.pk }}" data-new-status="RESOLVED" data-room-label="{{ task.room.room_number }}">Resolve</button>
+          <button class="btn btn-outline btn-sm" data-action="{% url 'staff_maintenance_update' %}" data-payload='{"task_id": {{ task.pk }}, "status": "IN_PROGRESS"}'>Start</button>
+          {% elif task.status == 'IN_PROGRESS' %}
+          <button class="btn btn-primary btn-sm" data-action="{% url 'staff_maintenance_update' %}" data-payload='{"task_id": {{ task.pk }}, "status": "RESOLVED"}' data-confirm="Mark the repair in Room {{ task.room.room_number }} as fixed?">Fixed</button>
+          {% else %}
+          <span class="text-xs text-on-surface-variant">Awaiting manager sign-off</span>
           {% endif %}
         </div>
       </div>
-      {% empty %}
-      <p class="text-sm text-green-600 text-center py-4 font-medium">No maintenance tasks.</p>
-      {% endfor %}
+      {% empty %}<p class="text-sm text-on-surface-variant">No open repairs.</p>{% endfor %}
     </div>
-  </section>
 
-  <!-- Clean Rooms Ready for Inspection -->
-  {% if clean_rooms %}
-  <section class="card p-5">
-    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
-      <span class="material-symbols-outlined text-lg text-green-600" style="font-variation-settings:'FILL'1;">check_circle</span> Ready for Inspection
-    </h3>
-    <div class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
-      {% for room in clean_rooms %}
-      <div class="aspect-square rounded-lg bg-green-100 text-green-700 border border-green-300 flex flex-col items-center justify-center text-xs font-bold hover:bg-green-200 transition-colors cursor-pointer"
-           data-housekeeping-update="{{ room.pk }}" data-new-status="INSPECTED" data-room-label="{{ room.room_number }}"
-           title="Mark Room {{ room.room_number }} as inspected">
-        <span>{{ room.room_number }}</span>
-      </div>
-      {% endfor %}
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Report an issue</h3>
+      <form id="report-form" class="space-y-3">
+        <div>
+          <label class="label" for="report-room">Room</label>
+          <select id="report-room" class="select" required>
+            <option value="">— Choose a room —</option>
+            {% for room in report_rooms %}<option value="{{ room.pk }}">Room {{ room.room_number }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="report-issue">What's wrong?</label>
+          <textarea id="report-issue" class="input" rows="3" minlength="5" required placeholder="e.g. Shower drains slowly"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary w-full"><span class="material-symbols-outlined text-lg">build</span> Log issue</button>
+      </form>
     </div>
   </section>
   {% endif %}
 </main>
 
-{{ rooms_json|json_script:"hk-rooms-data" }}
-
-<!-- ===== HOUSEKEEPING PICKER MODAL ===== -->
-<div id="hk-modal" class="modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="hk-modal-title">
-  <div class="modal" style="max-width:560px">
-    <h3 class="modal-title" id="hk-modal-title">Select a Room</h3>
-    <div class="modal-body" id="hk-modal-body" style="margin-bottom:16px">
-      <p class="text-sm text-on-surface-variant mb-3">Choose a room to update its housekeeping status.</p>
-      <div class="grid grid-cols-3 sm:grid-cols-4 gap-2" id="hk-room-grid"></div>
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="btn btn-ghost" data-close-modal="hk-modal">Cancel</button>
-    </div>
-  </div>
-</div>
-
-<!-- ===== BOTTOM NAV ===== */
-<nav class="hide-desktop fixed bottom-0 w-full z-50 bg-surface border-t border-outline-variant/20 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-  <div class="flex items-center justify-around h-16 max-w-lg mx-auto">
-    <a href="{% url 'housekeeping_dashboard' %}" class="flex flex-col items-center gap-0.5 text-primary">
-      <span class="material-symbols-outlined" style="font-variation-settings:'FILL'1;">dashboard</span>
-      <span class="text-[10px] font-semibold">Dashboard</span>
-    </a>
-    <a href="{% url 'booking' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">calendar_add_on</span>
-      <span class="text-[10px] font-semibold">Bookings</span>
-    </a>
-    <a href="{% url 'explore_stays' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">search</span>
-      <span class="text-[10px] font-semibold">Explore</span>
-    </a>
-    <a href="{% url 'profile' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">person</span>
-      <span class="text-[10px] font-semibold">Profile</span>
-    </a>
-  </div>
-</nav>
+{% include "frontend/components/_staff_bottom_nav.html" %}
+{% include "frontend/components/_staff_actions_js.html" %}
 {% endblock %}
 
 {% block extra_scripts %}
+{% if "maintenance" in duties %}
 <script>
 (function () {
-  'use strict';
-  var csrfToken = StayHub.getCookie('csrftoken');
-
-  function post(url, payload) {
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrfToken },
-      body: JSON.stringify(payload || {}),
-    }).then(function (r) {
-      return r.json().then(function (data) {
-        if (!r.ok) throw new Error(data.detail || 'Something went wrong.');
-        return data;
-      });
-    });
-  }
-
-  // Inline housekeeping status changes (Mark Clean / Inspect)
-  document.querySelectorAll('[data-housekeeping-update]').forEach(function (el) {
-    el.addEventListener('click', function () {
-      var roomId = el.getAttribute('data-housekeeping-update');
-      var status = el.getAttribute('data-new-status');
-      var label = el.getAttribute('data-room-label');
-      post('{% url "staff_housekeeping_update" %}', { room_id: roomId, status: status })
-        .then(function () {
-          StayHub.Toast.success('Room ' + label + ' updated');
-          setTimeout(function () { window.location.reload(); }, 700);
-        })
-        .catch(function (e) { StayHub.Toast.error(e.message); });
-    });
+  var form = document.getElementById('report-form');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    StaffAction.post('{% url "staff_maintenance_report" %}', {
+      room_id: document.getElementById('report-room').value,
+      issue: document.getElementById('report-issue').value
+    }).then(function (d) {
+      StayHub.Toast.success(d.detail);
+      setTimeout(function () { window.location.reload(); }, 600);
+    }).catch(function (err) { StayHub.Toast.error(err.message); btn.disabled = false; });
   });
-
-  // Maintenance status changes (Start / Resolve)
-  document.querySelectorAll('[data-maintenance-update]').forEach(function (el) {
-    el.addEventListener('click', function () {
-      var taskId = el.getAttribute('data-maintenance-update');
-      var status = el.getAttribute('data-new-status');
-      var label = el.getAttribute('data-room-label');
-      post('{% url "staff_maintenance_update" %}', { task_id: taskId, status: status })
-        .then(function () {
-          StayHub.Toast.success('Maintenance for Room ' + label + ' updated');
-          setTimeout(function () { window.location.reload(); }, 700);
-        })
-        .catch(function (e) { StayHub.Toast.error(e.message); });
-    });
-  });
-
-  // Room picker modal (Clean Room / Inspect)
-  var hkRooms = JSON.parse(document.getElementById('hk-rooms-data').textContent);
-  function openHkModal(mode) {
-    var title = mode === 'DIRTY' ? 'Clean a Room' : 'Inspect a Room';
-    var target = mode === 'DIRTY' ? 'DIRTY' : 'CLEAN';
-    var next = mode === 'DIRTY' ? 'CLEAN' : 'INSPECTED';
-    document.getElementById('hk-modal-title').textContent = title;
-    var grid = document.getElementById('hk-room-grid');
-    grid.innerHTML = '';
-    var shown = hkRooms.filter(function (r) { return r.housekeeping_status === target && r.status !== 'OCCUPIED'; });
-    if (!shown.length) {
-      grid.innerHTML = '<p class="col-span-full text-sm text-on-surface-variant text-center py-4">No rooms need ' + (mode === 'DIRTY' ? 'cleaning' : 'inspection') + ' right now.</p>';
-    } else {
-      shown.forEach(function (room) {
-        var tile = document.createElement('button');
-        tile.type = 'button';
-        tile.className = 'aspect-square rounded-lg bg-surface-container flex flex-col items-center justify-center text-xs font-bold text-on-surface hover:bg-primary hover:text-on-primary transition-colors cursor-pointer';
-        tile.innerHTML = '<span>' + room.room_number + '</span>';
-        tile.addEventListener('click', function () {
-          post('{% url "staff_housekeeping_update" %}', { room_id: room.id, status: next })
-            .then(function () {
-              StayHub.Toast.success('Room ' + room.room_number + ' updated');
-              setTimeout(function () { window.location.reload(); }, 700);
-            })
-            .catch(function (e) { StayHub.Toast.error(e.message); });
-        });
-        grid.appendChild(tile);
-      });
-    }
-    document.getElementById('hk-modal').classList.add('active');
-  }
-
-  document.querySelectorAll('[data-open-housekeeping]').forEach(function (btn) {
-    btn.addEventListener('click', function () { openHkModal(btn.getAttribute('data-open-housekeeping')); });
-  });
-  document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
-    btn.addEventListener('click', function () { document.getElementById(btn.getAttribute('data-close-modal')).classList.remove('active'); });
-  });
-  var hkOverlay = document.getElementById('hk-modal');
-  hkOverlay.addEventListener('click', function (e) { if (e.target === hkOverlay) hkOverlay.classList.remove('active'); });
 })();
 </script>
+{% endif %}
 {% endblock %}

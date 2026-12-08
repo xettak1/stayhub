@@ -171,18 +171,22 @@
 <!-- ===== BOTTOM NAV ===== -->
 <nav class="fixed bottom-0 w-full z-50 bg-surface border-t border-outline-variant/20 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
   <div class="flex items-center justify-around h-16 max-w-lg mx-auto">
-    <a href="{% url 'manager_dashboard' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
+    <a href="{% url staff_home %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
       <span class="material-symbols-outlined">dashboard</span>
       <span class="text-[10px] font-semibold">Dashboard</span>
     </a>
-    <a href="{% url 'booking' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">calendar_add_on</span>
+    {% if "view_reservations" in duties %}
+    <a href="{% url 'staff_reservations' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
+      <span class="material-symbols-outlined">calendar_today</span>
       <span class="text-[10px] font-semibold">Bookings</span>
     </a>
+    {% endif %}
+    {% if "manage_property" in duties or "manage_staff" in duties %}
     <a href="{% url 'admin_management' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
       <span class="material-symbols-outlined">admin_panel_settings</span>
       <span class="text-[10px] font-semibold">Manage</span>
     </a>
+    {% endif %}
     <a href="{% url 'staff_profile' %}" class="flex flex-col items-center gap-0.5 text-primary">
       <span class="material-symbols-outlined" style="font-variation-settings:'FILL'1;">person</span>
       <span class="text-[10px] font-semibold">Profile</span>

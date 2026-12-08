@@ -765,16 +765,68 @@ class StaffDashboardOperationsTests(TestCase):
             client.force_login(user)
             self.assertEqual(client.get(url).status_code, 200, url)
 
-        # json_script data blocks must be present (XSS-safe JSON injection)
-        client = Client()
-        client.force_login(self.receptionist)
-        reception_body = client.get("/receptionist/").content.decode()
-        self.assertIn("reception-reservations-data", reception_body)
-        self.assertIn("reception-rooms-data", reception_body)
-        client = Client()
-        client.force_login(self.housekeeper)
-        hk_body = client.get("/housekeeping/").content.decode()
-        self.assertIn("hk-rooms-data", hk_body)
+        # Each dashboard shows its own role's work
+        def body(user, url):
+            client = Client()
+            client.force_login(user)
+            return client.get(url).content.decode()
+
+        reservation = self._make_reservation(status="Confirmed")
+        reception_body = body(self.receptionist, "/receptionist/")
+        self.assertIn("Today at the desk", reception_body)
+        self.assertIn("Ops Guest", reception_body)
+
+        hk_body = body(self.housekeeper, "/housekeeping/")
+        self.assertIn("Needs cleaning", hk_body)
+        self.assertIn("Room 201", hk_body)  # dirty room from setUp
+        self.assertIn("Report an issue", hk_body)
+
+        from apps.billing.models import Invoice
+        Invoice.objects.create(hotel=self.hotel, reservation=reservation, total_amount="100.00")
+        acc_body = body(self.accountant, "/accountant/")
+        self.assertIn("Waiting to be paid", acc_body)
+        self.assertIn("Record payment", acc_body)
+        self.assertIn("Export CSV", acc_body)
+
+    def test_each_role_reaches_only_its_own_pages_and_actions(self):
+        manager = Staff.objects.create_user(
+            username="matrix-manager@test.example", email="matrix-manager@test.example",
+            password="ManagerPass123", staff_name="Matrix Manager", role="manager", hotel=self.hotel,
+        )
+        pages = ["/admin-dashboard/", "/manager/", "/receptionist/", "/accountant/", "/housekeeping/",
+                 "/staff/walkin/", "/admin-management/"]
+        allowed = {
+            manager: {"/manager/", "/accountant/", "/housekeeping/", "/admin-management/"},
+            self.receptionist: {"/receptionist/", "/staff/walkin/"},
+            self.accountant: {"/accountant/"},
+            self.housekeeper: {"/housekeeping/"},
+        }
+        for user, ok in allowed.items():
+            client = Client()
+            client.force_login(user)
+            for url in pages:
+                expected = 200 if url in ok else 403
+                self.assertEqual(client.get(url).status_code, expected, f"{user.role} {url}")
+
+        # Actions outside a role's duties are refused
+        self.assertEqual(self._post("/staff-api/checkin/", {"reservation_id": 1}, manager).status_code, 403)
+        self.assertEqual(self._post("/staff-api/payments/record/", {"invoice_id": 1}, manager).status_code, 403)
+        self.assertEqual(self._post("/staff-api/payments/record/", {"invoice_id": 1}, self.receptionist).status_code, 403)
+        self.assertEqual(self._post("/staff-api/housekeeping/update/", {"room_id": self.room.id, "status": "CLEAN"},
+                                    self.receptionist).status_code, 403)
+        self.assertEqual(self._post("/staff-api/maintenance/report/", {"room_id": self.room.id, "issue": "Leaking tap"},
+                                    self.accountant).status_code, 403)
+
+        # Housekeeping can report an issue; only a manager can close (sign off) it
+        report = self._post("/staff-api/maintenance/report/", {"room_id": self.room.id, "issue": "Leaking tap"},
+                            self.housekeeper)
+        self.assertEqual(report.status_code, 201)
+        from apps.rooms.models import Maintenance
+        task = Maintenance.objects.get(room=self.room)
+        self.assertEqual(self._post("/staff-api/maintenance/update/", {"task_id": task.id, "status": "CLOSED"},
+                                    self.housekeeper).status_code, 403)
+        self.assertEqual(self._post("/staff-api/maintenance/update/", {"task_id": task.id, "status": "CLOSED"},
+                                    manager).status_code, 200)
 
     def test_sidebar_renders_and_manager_admin_can_view_finance_and_housekeeping(self):
         admin = Staff.objects.create_user(

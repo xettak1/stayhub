@@ -44,6 +44,7 @@ urlpatterns = [
     path("bookings/", views.my_bookings, name="my_bookings"),
     path("reservations/<int:reservation_id>/", views.reservation_detail, name="reservation_detail"),
     # Staff Dashboard Pages
+    path("admin-dashboard/", views.admin_dashboard, name="admin_dashboard"),
     path("manager/", views.manager_dashboard, name="manager_dashboard"),
     path("staff/walkin/", views.walkin_booking, name="walkin_booking"),
     path("staff/reservations/", views.staff_reservations, name="staff_reservations"),
@@ -64,6 +65,7 @@ urlpatterns = [
     path("staff-api/checkout/", views.staff_checkout, name="staff_checkout"),
     path("staff-api/housekeeping/update/", views.staff_housekeeping_update, name="staff_housekeeping_update"),
     path("staff-api/maintenance/update/", views.staff_maintenance_update, name="staff_maintenance_update"),
+    path("staff-api/maintenance/report/", views.staff_maintenance_report, name="staff_maintenance_report"),
     path("staff-api/assign-room/", views.staff_assign_room, name="staff_assign_room"),
     path("staff-api/cancel-reservation/", views.staff_cancel_reservation, name="staff_cancel_reservation"),
     path("staff-api/guests/search/", views.staff_guest_search, name="staff_guest_search"),

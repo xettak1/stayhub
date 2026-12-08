@@ -15,7 +15,12 @@ from django.views.decorators.http import require_http_methods
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.viewsets import ModelViewSet
 
-from apps.common.mixins import BranchScopedQuerysetMixin
+from rest_framework.exceptions import ValidationError
+
+from apps.common import roles
+from apps.common.mixins import BranchScopedQuerysetMixin, is_global_user
+from apps.common.permissions import HasDuty
+from apps.reservations.booking import BookingError
 from apps.reservations.models import Reservation
 from .models import Invoice, Payment
 from apps.reservations.booking import payments as booking_payments
@@ -194,11 +199,10 @@ def create_paystack_checkout(request):
 		return JsonResponse({"detail": blocker}, status=409)
 
 	# Walk-in mobile money bookings must stay within the staff member's own hotel.
-	role = (request.user.role or "").lower() if request.user.is_authenticated else ""
 	if (
 		payment_method == "mobile_money"
-		and role in ("admin", "manager", "receptionist", "accountant", "housekeeping")
-		and request.user.hotel_id
+		and roles.is_staff_member(request.user)
+		and not is_global_user(request.user)
 		and invoice.hotel_id != request.user.hotel_id
 	):
 		return JsonResponse({
@@ -263,14 +267,39 @@ def paystack_webhook(request):
 
 
 class InvoiceViewSet(BranchScopedQuerysetMixin, ModelViewSet):
+	"""Invoices are created with bookings and settled by payments: read-only here."""
+
 	queryset = Invoice.objects.select_related("reservation", "reservation__guest").all()
 	serializer_class = InvoiceSerializer
+	permission_classes = [HasDuty]
+	read_duties = (roles.VIEW_FINANCE, roles.FRONT_DESK)
+	write_duties = ()
+	http_method_names = ["get", "head", "options"]
 	filter_backends = [DjangoFilterBackend]
 	filterset_fields = ["reservation", "status", "issue_date", "total_amount"]
 
 
 class PaymentViewSet(BranchScopedQuerysetMixin, ModelViewSet):
+	"""Payments can be listed and recorded (through the booking rules), never edited."""
+
 	queryset = Payment.objects.select_related("invoice", "invoice__reservation", "invoice__reservation__guest").all()
 	serializer_class = PaymentSerializer
+	permission_classes = [HasDuty]
+	read_duties = (roles.VIEW_FINANCE,)
+	write_duties = (roles.BILLING,)
+	http_method_names = ["get", "post", "head", "options"]
 	filter_backends = [DjangoFilterBackend]
 	filterset_fields = ["invoice", "method", "payment_date", "amount"]
+
+	def perform_create(self, serializer):
+		invoice = serializer.validated_data["invoice"]
+		user = self.request.user
+		if not is_global_user(user) and invoice.hotel_id != user.hotel_id:
+			raise ValidationError({"invoice": "You can only record payments at your hotel."})
+		try:
+			booking_payments.record_desk_payment(
+				invoice, serializer.validated_data["amount"], serializer.validated_data["method"],
+			)
+		except BookingError as exc:
+			raise ValidationError({"detail": exc.message})
+		serializer.instance = invoice.payments.order_by("-pk").first()

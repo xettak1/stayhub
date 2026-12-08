@@ -2,6 +2,8 @@ from functools import lru_cache
 
 from django.contrib.staticfiles import finders
 
+from apps.common import roles
+
 
 @lru_cache(maxsize=1)
 def _compiled_tailwind_available():
@@ -18,6 +20,14 @@ def stayhub_context(request):
     base = {"tailwind_compiled": _compiled_tailwind_available()}
     user = getattr(request, "user", None)
     if not user or not user.is_authenticated:
-        return {**base, "display_name": "Guest", "user_role": "guest"}
+        return {**base, "display_name": "Guest", "user_role": "guest", "duties": frozenset()}
     name = user.get_full_name().strip() or getattr(user, "staff_name", "") or user.get_username()
-    return {**base, "display_name": name, "user_role": getattr(user, "role", "guest") or "guest"}
+    return {
+        **base,
+        "display_name": name,
+        "user_role": roles.role_of(user) or "guest",
+        # What this user's role is responsible for (apps.common.roles); menus
+        # and buttons only offer these, e.g. {% if "front_desk" in duties %}.
+        "duties": roles.duties_of(user),
+        "staff_home": roles.HOME_PAGES.get(roles.role_of(user), "guest_home"),
+    }

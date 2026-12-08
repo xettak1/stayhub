@@ -14,7 +14,7 @@ These tests confirm:
 """
 import json
 
-from django.test import TestCase
+from django.test import Client, TestCase
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Staff
@@ -265,7 +265,117 @@ class BranchScopedAPIAccessTests(TestCase):
     # ── Staff list scoping ─────────────────────────────────
 
     def test_receptionist_a_cannot_see_hotel_b_staff(self):
-        data = self._get(self.receptionist_a, "/api/accounts/staff/")
+        # Managing staff is not a receptionist's job at all.
+        self._get(self.receptionist_a, "/api/accounts/staff/", expected_status=403)
+        # A manager sees their own hotel's team only.
+        data = self._get(self.manager_a, "/api/accounts/staff/")
         ids = [s["id"] for s in data]
         self.assertIn(self.receptionist_a.id, ids)
         self.assertNotIn(self.receptionist_b.id, ids)
+
+class AdminPrivilegeTests(TestCase):
+    """The admin role and Django superuser status always go together."""
+
+    def make(self, role, email):
+        return Staff.objects.create_user(username=email, email=email, password="Passw0rd!x",
+                                         staff_name=role.title(), role=role)
+
+    def test_admin_role_grants_superuser_and_demotion_removes_it(self):
+        user = self.make("admin", "new-admin@x.test")
+        self.assertTrue(user.is_superuser and user.is_staff)
+        user.role = "manager"
+        user.save(update_fields=["role"])
+        user.refresh_from_db()
+        self.assertFalse(user.is_superuser or user.is_staff)
+
+    def test_createsuperuser_without_role_becomes_admin(self):
+        user = Staff.objects.create_superuser(username="root@x.test", email="root@x.test", password="Passw0rd!x",
+                                              staff_name="Root")
+        self.assertEqual(user.role, "admin")
+
+    def test_other_roles_are_not_superusers(self):
+        for role in ("manager", "receptionist", "accountant", "housekeeping", "guest"):
+            self.assertFalse(self.make(role, f"{role}@x.test").is_superuser)
+
+    def test_admin_can_use_every_django_admin_page(self):
+        from django.contrib import admin as django_admin
+        from django.urls import reverse
+
+        client = Client()
+        client.force_login(self.make("admin", "site-admin@x.test"))
+        self.assertEqual(client.get(reverse("admin:index")).status_code, 200)
+        registered = django_admin.site._registry
+        self.assertGreaterEqual(len(registered), 14)
+        for model in registered:
+            url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist")
+            self.assertEqual(client.get(url).status_code, 200, url)
+            add = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_add")
+            self.assertEqual(client.get(add).status_code, 200, add)
+
+    def test_admin_sidebar_shows_front_desk_and_system_admin(self):
+        from django.urls import reverse
+
+        client = Client()
+        client.force_login(self.make("admin", "nav-admin@x.test"))
+        response = client.get(reverse("admin_dashboard"))
+        self.assertEqual(response.status_code, 200)
+        page = response.content.decode()
+        self.assertIn("Front Desk", page)
+        self.assertIn(reverse("admin:index"), page)
+
+
+class StaffApiRoleRulesTests(TestCase):
+    """The staff API enforces the same role rules as the web UI."""
+
+    def setUp(self):
+        self.hotel_a = _create_hotel("Rules A", "rules-a")
+        self.hotel_b = _create_hotel("Rules B", "rules-b")
+        self.admin = Staff.objects.create_user(username="rules-admin@x.test", email="rules-admin@x.test",
+                                               password="Passw0rd!x", staff_name="Admin", role="admin")
+        self.manager = _create_staff(self.hotel_a, "manager", "rules")
+
+    def api(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client
+
+    def new_staff(self, **extra):
+        data = {"username": "n@x.test", "email": "n@x.test", "password": "Passw0rd!x",
+                "staff_name": "New", "role": "receptionist"}
+        data.update(extra)
+        return data
+
+    def test_non_admin_staff_need_a_hotel(self):
+        for role in ("manager", "receptionist", "accountant", "housekeeping"):
+            response = self.api(self.admin).post("/api/accounts/staff/", self.new_staff(role=role), format="json")
+            self.assertEqual(response.status_code, 400, role)
+            self.assertIn("hotel", response.json())
+        ok = self.api(self.admin).post("/api/accounts/staff/",
+                                       self.new_staff(role="manager", hotel=self.hotel_a.pk), format="json")
+        self.assertEqual(ok.status_code, 201)
+
+    def test_superuser_flags_cannot_be_set_through_the_api(self):
+        response = self.api(self.manager).post(
+            "/api/accounts/staff/", self.new_staff(is_superuser=True, is_staff=True), format="json")
+        self.assertEqual(response.status_code, 201)
+        created = Staff.objects.get(email="n@x.test")
+        self.assertFalse(created.is_superuser or created.is_staff)
+
+    def test_manager_cannot_make_admins_promote_self_or_use_another_hotel(self):
+        client = self.api(self.manager)
+        self.assertEqual(client.post("/api/accounts/staff/", self.new_staff(role="admin"), format="json").status_code, 400)
+        self.assertEqual(client.patch(f"/api/accounts/staff/{self.manager.pk}/", {"role": "admin"},
+                                      format="json").status_code, 400)
+        response = client.post("/api/accounts/staff/", self.new_staff(hotel=self.hotel_b.pk), format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Staff.objects.get(email="n@x.test").hotel_id, self.hotel_a.pk)
+
+    def test_other_roles_cannot_manage_staff_or_record_payments(self):
+        for role in ("receptionist", "accountant", "housekeeping"):
+            user = _create_staff(self.hotel_a, role, f"rules-{role}")
+            client = self.api(user)
+            self.assertEqual(client.get("/api/accounts/staff/").status_code, 403, role)
+            self.assertEqual(client.post("/api/accounts/staff/", self.new_staff(), format="json").status_code, 403, role)
+        receptionist = Staff.objects.get(role="receptionist", hotel=self.hotel_a)
+        self.assertEqual(self.api(receptionist).post("/api/billing/payments/", {}, format="json").status_code, 403)
+        self.assertEqual(self.api(self.manager).post("/api/billing/payments/", {}, format="json").status_code, 403)

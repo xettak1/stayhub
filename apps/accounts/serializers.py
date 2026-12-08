@@ -49,7 +49,37 @@ class StaffSerializer(serializers.ModelSerializer):
             "hired_at",
             "profile_picture",
         )
-        read_only_fields = ("date_joined", "hired_at")
+        # Superuser/staff flags follow the role (see Staff.save); never set directly.
+        read_only_fields = ("date_joined", "hired_at", "is_staff", "is_superuser")
+
+    def validate_role(self, value):
+        from apps.common import roles
+
+        value = (value or "").strip().lower()
+        if value not in roles.STAFF_ROLES:
+            raise serializers.ValidationError(f"Role must be one of: {', '.join(roles.STAFF_ROLES)}.")
+        return value
+
+    def validate(self, attrs):
+        from apps.common import roles
+
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if actor is None or roles.role_of(actor) == roles.ADMIN:
+            role = attrs.get("role", getattr(self.instance, "role", ""))
+            hotel = attrs.get("hotel", getattr(self.instance, "hotel", None))
+            if roles.needs_hotel(role) and hotel is None:
+                raise serializers.ValidationError({"hotel": f"A {role} must be assigned to a hotel."})
+            return attrs
+        # Managers run their own hotel's team: no admins, no other hotels,
+        # and nobody changes their own role.
+        new_role = attrs.get("role", getattr(self.instance, "role", ""))
+        if new_role == roles.ADMIN or (self.instance is not None and self.instance.role == roles.ADMIN):
+            raise serializers.ValidationError({"role": "Only admins can create or change admin accounts."})
+        if self.instance is not None and self.instance.pk == actor.pk and "role" in attrs and attrs["role"] != actor.role:
+            raise serializers.ValidationError({"role": "You cannot change your own role."})
+        attrs["hotel"] = actor.hotel
+        return attrs
 
     def create(self, validated_data):
         password = validated_data.pop("password", None)

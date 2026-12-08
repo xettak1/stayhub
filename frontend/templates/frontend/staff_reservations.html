@@ -93,28 +93,5 @@
 </main>
 
 <!-- ===== BOTTOM NAV ===== -->
-<nav class="hide-desktop fixed bottom-0 w-full z-50 bg-surface border-t border-outline-variant/20 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-  <div class="flex items-center justify-around h-16 max-w-lg mx-auto">
-    <a href="{% url 'manager_dashboard' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">dashboard</span>
-      <span class="text-[10px] font-semibold">Dashboard</span>
-    </a>
-    <a href="{% url 'staff_reservations' %}" class="flex flex-col items-center gap-0.5 text-primary">
-      <span class="material-symbols-outlined" style="font-variation-settings:'FILL'1;">book_online</span>
-      <span class="text-[10px] font-semibold">Reservations</span>
-    </a>
-    <a href="{% url 'booking' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">calendar_add_on</span>
-      <span class="text-[10px] font-semibold">Bookings</span>
-    </a>
-    <a href="{% url 'explore_stays' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">search</span>
-      <span class="text-[10px] font-semibold">Explore</span>
-    </a>
-    <a href="{% url 'profile' %}" class="flex flex-col items-center gap-0.5 text-on-surface-variant hover:text-primary transition-colors">
-      <span class="material-symbols-outlined">person</span>
-      <span class="text-[10px] font-semibold">Profile</span>
-    </a>
-  </div>
-</nav>
+{% include "frontend/components/_staff_bottom_nav.html" %}
 {% endblock %}

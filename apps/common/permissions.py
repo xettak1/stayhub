@@ -1,32 +1,22 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from .mixins import MANAGER_ROLES
+from . import roles
 
 
-class ManagersCanWrite(BasePermission):
-    """Any authenticated staff member may read; only managers/admins may write."""
+class HasDuty(BasePermission):
+    """Allow a request only to staff whose role carries the view's duty.
 
-    message = "Only managers and admins can change this."
+    Views declare ``read_duties`` (GET/HEAD/OPTIONS) and ``write_duties``
+    (everything else) as tuples of duties from apps.common.roles; the user
+    needs any one of them. An empty tuple means nobody (admins included,
+    unless they are listed through ALL_DUTIES).
+    """
 
-    def has_permission(self, request, view):
-        user = request.user
-        if not user or not user.is_authenticated:
-            return False
-        if request.method in SAFE_METHODS or getattr(user, "is_superuser", False):
-            return True
-        return (getattr(user, "role", "") or "").lower() in MANAGER_ROLES
-
-
-class OperationsStaffCanWrite(BasePermission):
-    """Read for all staff; writes for front-desk, housekeeping and managers (not accountants or guests)."""
-
-    WRITE_ROLES = MANAGER_ROLES | {"receptionist", "housekeeping"}
-    message = "Your role cannot change this."
+    message = "This is not part of your role's duties."
 
     def has_permission(self, request, view):
         user = request.user
         if not user or not user.is_authenticated:
             return False
-        if request.method in SAFE_METHODS or getattr(user, "is_superuser", False):
-            return True
-        return (getattr(user, "role", "") or "").lower() in self.WRITE_ROLES
+        duties = getattr(view, "read_duties", ()) if request.method in SAFE_METHODS else getattr(view, "write_duties", ())
+        return roles.can(user, *duties)

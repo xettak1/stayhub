@@ -1,0 +1,33 @@
+{% comment %}Mobile navigation for staff: only the role's own work (see apps/common/roles.py).{% endcomment %}
+{% with here=request.resolver_match.url_name %}
+<nav class="hide-desktop fixed bottom-0 w-full z-50 bg-surface border-t border-outline-variant/20 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]" aria-label="Staff navigation">
+  <div class="flex items-center justify-around h-16 max-w-lg mx-auto">
+    <a href="{% url staff_home %}" class="flex flex-col items-center gap-0.5 {% if here == staff_home %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">dashboard</span><span class="text-[10px] font-semibold">Today</span>
+    </a>
+    {% if "front_desk" in duties %}
+    <a href="{% url 'walkin_booking' %}" class="flex flex-col items-center gap-0.5 {% if here == 'walkin_booking' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">person_add</span><span class="text-[10px] font-semibold">Walk-in</span>
+    </a>
+    {% endif %}
+    {% if "view_reservations" in duties %}
+    <a href="{% url 'staff_reservations' %}" class="flex flex-col items-center gap-0.5 {% if here == 'staff_reservations' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">calendar_today</span><span class="text-[10px] font-semibold">Bookings</span>
+    </a>
+    {% endif %}
+    {% if "view_finance" in duties and staff_home != "accountant_dashboard" %}
+    <a href="{% url 'accountant_dashboard' %}" class="flex flex-col items-center gap-0.5 {% if here == 'accountant_dashboard' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">receipt_long</span><span class="text-[10px] font-semibold">Finance</span>
+    </a>
+    {% endif %}
+    {% if "manage_property" in duties or "manage_staff" in duties %}
+    <a href="{% url 'admin_management' %}" class="flex flex-col items-center gap-0.5 {% if here == 'admin_management' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">admin_panel_settings</span><span class="text-[10px] font-semibold">Manage</span>
+    </a>
+    {% endif %}
+    <a href="{% url 'profile' %}" class="flex flex-col items-center gap-0.5 {% if here == 'profile' or here == 'staff_profile' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">person</span><span class="text-[10px] font-semibold">Profile</span>
+    </a>
+  </div>
+</nav>
+{% endwith %}

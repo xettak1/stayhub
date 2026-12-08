@@ -1,0 +1,51 @@
+{% comment %}
+One handler for every staff action button:
+  <button data-action="{% url 'staff_checkin' %}" data-payload='{"reservation_id": 5}'
+          data-confirm="Check in Ama?">Check in</button>
+POSTs the JSON payload, shows the server's message, and reloads on success.
+{% endcomment %}
+<script>
+(function () {
+  function post(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': StayHub.getCookie('csrftoken') },
+      body: JSON.stringify(payload || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) throw new Error(data.detail || 'That did not work. Please try again.');
+        return data;
+      });
+    });
+  }
+  window.StaffAction = { post: post };
+
+  function run(button) {
+    var payload = {};
+    try { payload = JSON.parse(button.getAttribute('data-payload') || '{}'); } catch (e) {}
+    var original = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = '<span class="material-symbols-outlined animate-spin text-base">progress_activity</span>';
+    post(button.getAttribute('data-action'), payload)
+      .then(function (data) {
+        StayHub.Toast.success(data.detail || 'Done.');
+        setTimeout(function () { window.location.reload(); }, 600);
+      })
+      .catch(function (err) {
+        StayHub.Toast.error(err.message);
+        button.disabled = false;
+        button.innerHTML = original;
+      });
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-action]');
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    var question = button.getAttribute('data-confirm');
+    if (!question) return run(button);
+    StayHub.Modal.open({ title: 'Please confirm', body: question, confirmText: 'Yes', cancelText: 'Cancel' })
+      .then(function (ok) { if (ok) run(button); });
+  });
+})();
+</script>

@@ -19,6 +19,7 @@ from django.core.mail import send_mail
 from django.db import connection, transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
@@ -28,10 +29,14 @@ from apps.billing.models import Invoice
 from apps.reservations.models import Reservation, RoomReservation
 from apps.rooms.models import Room, RoomType
 from apps.hotels.models import Hotel
+from apps.common import roles
+from apps.common.mixins import is_global_user
 from apps.reservations.booking import BookingError, availability, lifecycle, payments as booking_payments
 from apps.reservations.booking.dates import Stay
 from apps.reservations.booking.place import place_booking
 from apps.reservations.booking.pricing import nightly_rate
+
+from . import dashboards
 
 
 Staff = get_user_model()
@@ -128,13 +133,23 @@ def _complete_or_challenge_login(request, user):
 
 
 def _redirect_for_role(role):
-    dashboard_routes = {
-        "manager": "/manager/",
-        "receptionist": "/receptionist/",
-        "accountant": "/accountant/",
-        "housekeeping": "/housekeeping/",
-    }
-    return dashboard_routes.get((role or "").lower(), "/home/")
+    page = roles.HOME_PAGES.get((role or "").lower())
+    return reverse(page) if page else "/home/"
+
+
+def _staff_home(user):
+    """The dashboard a staff member belongs on, or None for guests/anonymous."""
+    page = roles.HOME_PAGES.get(roles.role_of(user))
+    return page if page and roles.is_staff_member(user) else None
+
+
+def _hotel_scope(queryset, user, field="hotel_id"):
+    """Limit a queryset to the user's hotel; admins see all, hotel-less staff see none."""
+    if is_global_user(user):
+        return queryset
+    if not getattr(user, "hotel_id", None):
+        return queryset.none()
+    return queryset.filter(**{field: user.hotel_id})
 
 # ─── Public / Customer Pages ────────────────────────────────────
 
@@ -266,7 +281,7 @@ def profile(request):
     """Show and update the signed-in user's profile (staff or guest)."""
     user = request.user
     # Detect whether the signed-in user is a guest (GuestUser adapter) or staff.
-    is_staff = (getattr(user, "role", "") or "").lower() in ("admin", "manager", "receptionist", "accountant", "housekeeping")
+    is_staff = roles.is_staff_member(user)
     guest = None
     if not is_staff:
         # The session user is a GuestUser adapter pointing to a Guest row.
@@ -447,11 +462,10 @@ def logout_view(request):
     if not request.user.is_authenticated:
         return redirect("signin")
     # Capture role BEFORE logout clears the session
-    role = (request.user.role or "").lower()
+    was_staff = roles.is_staff_member(request.user)
     user_id = request.user.pk
     logout(request)
-    # Verify the user was a staff member
-    if role in ("admin", "manager", "receptionist", "accountant", "housekeeping"):
+    if was_staff:
         return redirect("staff_login")
     return redirect("signin")
 
@@ -633,9 +647,8 @@ def api_register(request):
 def guest_home(request):
     """Main customer home/explore page after login. Redirect staff to their dashboards."""
     if request.user.is_authenticated:
-        role = (request.user.role or "").lower()
-        if role in ("admin", "manager", "receptionist", "accountant", "housekeeping"):
-            return redirect("manager_dashboard" if role in ("admin", "manager") else f"{role}_dashboard")
+        if _staff_home(request.user):
+            return redirect(_staff_home(request.user))
     name = request.user.get_full_name().strip() if request.user.is_authenticated else "Guest"
     name = name or (request.user.staff_name if request.user.is_authenticated else "Guest")
     hotels = _hotel_cards()
@@ -696,8 +709,8 @@ def _hotel_cards(category="", search=""):
 
 def explore_stays(request):
     """Room booking / explore stays page."""
-    if request.user.is_authenticated and (request.user.role or "").lower() in ("admin", "manager", "receptionist", "accountant", "housekeeping"):
-        return redirect("manager_dashboard" if (request.user.role or "").lower() in ("admin", "manager") else f"{(request.user.role or '').lower()}_dashboard")
+    if _staff_home(request.user):
+        return redirect(_staff_home(request.user))
     name = request.user.get_full_name().strip() if request.user.is_authenticated else "Guest"
     name = name or (request.user.staff_name if request.user.is_authenticated else "Guest")
     category = request.GET.get("category", "")
@@ -714,8 +727,8 @@ def explore_stays(request):
 
 def hotel_details(request):
     """Detailed view of a single hotel."""
-    if request.user.is_authenticated and (request.user.role or "").lower() in ("admin", "manager", "receptionist", "accountant", "housekeeping"):
-        return redirect("manager_dashboard" if (request.user.role or "").lower() in ("admin", "manager") else f"{(request.user.role or '').lower()}_dashboard")
+    if _staff_home(request.user):
+        return redirect(_staff_home(request.user))
     name = request.user.get_full_name().strip() if request.user.is_authenticated else "Guest"
     name = name or (request.user.staff_name if request.user.is_authenticated else "Guest")
     # Prefer a real Hotel record when available so links use the correct PK
@@ -786,7 +799,7 @@ def booking(request):
     user_email = request.user.email if request.user.is_authenticated else ""
     user_phone = getattr(request.user, 'staff_phone', '') if request.user.is_authenticated else ""
     user_name = getattr(request.user, 'staff_name', name) if request.user.is_authenticated else name
-    is_staff = request.user.is_authenticated and (request.user.role or "").lower() in ("admin", "manager", "receptionist", "accountant", "housekeeping")
+    is_staff = roles.is_staff_member(request.user)
     hotel_id = request.GET.get("hotel", "")
     return render(request, "frontend/booking.html", {
         "display_name": name,
@@ -908,13 +921,11 @@ def reservation_status(request, reservation_id):
         if not guest_email or request.GET.get("email", "").lower() != guest_email.lower():
             return JsonResponse({"detail": "Authentication required."}, status=403)
     else:
-        role = (request.user.role or "").lower()
-        is_staff = role in ("admin", "manager", "receptionist", "accountant", "housekeeping")
-        if not is_staff and (request.user.email or "").lower() != guest_email.lower():
-            return JsonResponse({"detail": "Not allowed."}, status=403)
-        # Non-admin staff can only poll reservations at their own hotel,
-        # mirroring the access control on reservation_detail.
-        if is_staff and role not in ("admin",) and request.user.hotel_id and reservation.hotel_id != request.user.hotel_id:
+        is_owner = (request.user.email or "").lower() == guest_email.lower()
+        can_view = roles.can(request.user, roles.VIEW_RESERVATIONS) and (
+            is_global_user(request.user) or reservation.hotel_id == request.user.hotel_id
+        )
+        if not (is_owner or can_view):
             return JsonResponse({"detail": "Not allowed."}, status=403)
     return JsonResponse({"id": reservation.pk, "status": reservation.status})
 
@@ -926,9 +937,8 @@ def my_bookings(request):
     Reservations are matched to the account through the guest email used at
     booking time. Staff users are sent to their own dashboard instead.
     """
-    role = (request.user.role or "").lower()
-    if role in ("admin", "manager", "receptionist", "accountant", "housekeeping"):
-        return redirect("manager_dashboard" if role in ("admin", "manager") else f"{role}_dashboard")
+    if _staff_home(request.user):
+        return redirect(_staff_home(request.user))
 
     guest = Guest.objects.filter(guest_email__iexact=request.user.email).first()
     reservations = Reservation.objects.none()
@@ -969,8 +979,8 @@ def reservation_detail(request, reservation_id):
             "required_role": "Guest or Staff",
         }, status=404)
 
-    role = (request.user.role or "").lower() if request.user.is_authenticated else ""
-    is_staff = role in ("admin", "manager", "receptionist", "accountant", "housekeeping")
+    # Staff whose duties include reservations, at the reservation's hotel.
+    is_staff = roles.can(request.user, roles.VIEW_RESERVATIONS)
     is_owner = (
         request.user.is_authenticated
         and request.user.email
@@ -985,7 +995,7 @@ def reservation_detail(request, reservation_id):
     # Non-admin staff can only inspect reservations at their own hotel.
     if (
         is_staff and not is_owner
-        and role != "admin" and not getattr(request.user, "is_superuser", False)
+        and not is_global_user(request.user)
         and reservation.hotel_id != getattr(request.user, "hotel_id", None)
     ):
         return render(request, "frontend/access_denied.html", {
@@ -997,11 +1007,8 @@ def reservation_detail(request, reservation_id):
     rooms = [rr.room for rr in reservation.room_reservations.select_related("room", "room__room_type").all()]
     nights = Stay.of(reservation).nights
 
-    can_manage_operations = (
-        is_staff
-        and request.user.is_authenticated
-        and role in ("admin", "manager", "receptionist")
-    )
+    # Only the front desk checks guests in/out, assigns rooms and cancels.
+    can_manage_operations = is_staff and roles.can(request.user, roles.FRONT_DESK)
     available_assignable_rooms = []
     if can_manage_operations and reservation.status in (Reservation.ReservationStatus.PENDING, Reservation.ReservationStatus.CONFIRMED):
         assigned_room_ids = list(Room.objects.filter(room_reservations__resv=reservation).values_list("pk", flat=True))
@@ -1118,75 +1125,51 @@ def _booking_response(reservation, invoice, status):
 
 # ─── Staff Dashboard Pages ──────────────────────────────────────
 
-def _role_required(*allowed_roles):
-    """Decorator to restrict access based on user role."""
+DUTY_LABELS = {
+    roles.OVERSEE: "Manager",
+    roles.FRONT_DESK: "Receptionist",
+    roles.VIEW_RESERVATIONS: "Reservations staff",
+    roles.VIEW_FINANCE: "Accountant",
+    roles.HOUSEKEEPING_STATUS: "Housekeeping",
+    roles.MAINTENANCE: "Housekeeping",
+    roles.MANAGE_PROPERTY: "Manager",
+    roles.MANAGE_STAFF: "Manager",
+}
+
+
+def _duty_required(*duties):
+    """Page decorator: the user's role must carry one of ``duties`` (apps.common.roles)."""
     def decorator(view_func):
         @login_required(login_url="staff_login")
         def _wrapped_view(request, *args, **kwargs):
-            # Allow Django superusers to bypass role checks
-            if getattr(request.user, "is_superuser", False):
-                return view_func(request, *args, **kwargs)
-            role = (getattr(request.user, "role", None) or "").lower()
-            if role == "guest":
+            if not roles.is_staff_member(request.user):
                 # Guests never see staff pages: send them back to their own home.
                 return redirect("guest_home")
-            if role not in [r.lower() for r in allowed_roles]:
+            if not roles.can(request.user, *duties):
                 return render(request, "frontend/access_denied.html", {
-                    "required_role": allowed_roles[0].title() if len(allowed_roles) == 1 else "Admin/Manager",
+                    "required_role": DUTY_LABELS.get(duties[0], "Authorised staff"),
                 }, status=403)
             return view_func(request, *args, **kwargs)
         return _wrapped_view
     return decorator
 
 
-@_role_required("admin", "manager")
-def manager_dashboard(request):
-    """Manager/Admin dashboard view."""
-    from apps.rooms.models import Room, Maintenance
-    from apps.reservations.models import Reservation
-    from apps.accounts.models import Staff
-    from apps.common.mixins import MANAGER_ROLES
-    
-    user = request.user
-    role = (user.role or "").lower()
-    is_manager_admin = role in MANAGER_ROLES
-    is_superuser = getattr(user, "is_superuser", False)
-    
-    # All staff are scoped to their assigned hotel, including managers.
-    # Superusers bypass the hotel filter.
-    staff_qs = Staff.objects.all()
-    room_qs = Room.objects.all()
-    reservation_qs = Reservation.objects.all()
-    maintenance_qs = Maintenance.objects.select_related("room", "room__hotel")
-    
-    if not is_superuser and user.hotel_id:
-        staff_qs = staff_qs.filter(hotel_id=user.hotel_id)
-        room_qs = room_qs.filter(hotel_id=user.hotel_id)
-        reservation_qs = reservation_qs.filter(hotel_id=user.hotel_id)
-        maintenance_qs = maintenance_qs.filter(room__hotel_id=user.hotel_id)
-    
-    today = timezone.localdate()
-    context = {
-        "active": "dashboard",
-        "total_staff": staff_qs.count(),
-        "total_rooms": room_qs.count(),
-        "available_rooms": room_qs.filter(status=Room.RoomStatus.AVAILABLE).count(),
-        "occupied_rooms": room_qs.filter(status=Room.RoomStatus.OCCUPIED).count(),
-        "maintenance_rooms": room_qs.filter(status=Room.RoomStatus.MAINTENANCE).count(),
-        "total_reservations": reservation_qs.count(),
-        "recent_maintenance": maintenance_qs.order_by("-report_date")[:5],
-        "today_checkins": reservation_qs.filter(check_in__date=today).select_related("guest", "hotel").order_by("check_in")[:10],
-        "today_checkouts": reservation_qs.filter(check_out__date=today).select_related("guest", "hotel").order_by("check_out")[:10],
-        "live_rooms": room_qs.select_related("room_type").order_by("room_number")[:24],
-        "recent_reservations": reservation_qs.select_related("guest", "hotel").order_by("-booking_date")[:10],
-        "user_hotel_id": user.hotel_id,
-        "is_superuser": is_superuser,
-    }
-    return render(request, "frontend/manager_dashboard.html", context)
+@ensure_csrf_cookie
+@_duty_required(roles.MANAGE_HOTELS)
+def admin_dashboard(request):
+    """Company-wide view for admins: every hotel side by side."""
+    return render(request, "frontend/admin_dashboard.html", dashboards.admin_context(request))
 
 
 @ensure_csrf_cookie
-@_role_required("receptionist", "manager", "admin")
+@_duty_required(roles.OVERSEE)
+def manager_dashboard(request):
+    """One hotel at a glance for its manager (admins may look too)."""
+    return render(request, "frontend/manager_dashboard.html", dashboards.manager_context(request))
+
+
+@ensure_csrf_cookie
+@_duty_required(roles.FRONT_DESK)
 def walkin_booking(request):
     """Dedicated staff walk-in booking page.
 
@@ -1206,16 +1189,16 @@ def walkin_booking(request):
     })
 
 
-@_role_required("admin", "manager", "receptionist", "accountant")
+@_duty_required(roles.VIEW_RESERVATIONS)
 def staff_reservations(request):
     """Full reservations list for staff, with a status filter."""
     from apps.reservations.models import Reservation
 
-    role = (request.user.role or "").lower()
     status_filter = (request.GET.get("status") or "").strip()
-    reservation_qs = Reservation.objects.select_related("guest", "hotel").prefetch_related("room_reservations__room__room_type")
-    if role not in ("admin",) and request.user.hotel_id:
-        reservation_qs = reservation_qs.filter(hotel_id=request.user.hotel_id)
+    reservation_qs = _hotel_scope(
+        Reservation.objects.select_related("guest", "hotel").prefetch_related("room_reservations__room__room_type"),
+        request.user,
+    )
     if status_filter:
         reservation_qs = reservation_qs.filter(status__iexact=status_filter)
     reservations = reservation_qs.order_by("-booking_date")[:100]
@@ -1229,110 +1212,44 @@ def staff_reservations(request):
 
 
 @ensure_csrf_cookie
-@_role_required("receptionist")
+@_duty_required(roles.FRONT_DESK)
 def receptionist_dashboard(request):
-    """Receptionist operations dashboard."""
-    from apps.rooms.models import Room
-    today = timezone.localdate()
-    reservations = Reservation.objects.select_related("guest", "hotel").order_by("check_in")
-    rooms = Room.objects.all()
-    if request.user.hotel_id:
-        reservations = reservations.filter(hotel_id=request.user.hotel_id)
-        rooms = rooms.filter(hotel_id=request.user.hotel_id)
-    return render(request, "frontend/receptionist_dashboard.html", {
-        "active": "dashboard",
-        "available_rooms_count": rooms.filter(status=Room.RoomStatus.AVAILABLE).count(),
-        "ready_rooms_count": rooms.filter(status=Room.RoomStatus.AVAILABLE, housekeeping_status=Room.HousekeepingStatus.CLEAN).count(),
-        "today_checkins": reservations.filter(check_in__date=today).select_related("guest")[:20],
-        "today_checkouts": reservations.filter(check_out__date=today).select_related("guest")[:20],
-        "upcoming_reservations": reservations.filter(check_in__date__gte=today).order_by("check_in")[:20],
-        "all_rooms": rooms.select_related("room_type").order_by("room_number")[:30],
-        "available_rooms": rooms.filter(status=Room.RoomStatus.AVAILABLE).select_related("room_type").order_by("room_number")[:30],
-        "reservations_json": json.dumps([{
-            "id": r.id, "guest_name": r.guest.guest_name, "status": r.status,
-            "check_in": r.check_in.strftime("%b %d, %Y"), "check_out": r.check_out.strftime("%b %d, %Y"),
-            "hotel_id": r.hotel_id,
-        } for r in reservations.filter(check_in__date__gte=today).order_by("check_in")[:20]]),
-        "rooms_json": json.dumps([{
-            "id": rm.id, "room_number": rm.room_number, "status": rm.status,
-            "housekeeping_status": rm.housekeeping_status, "hotel_id": rm.hotel_id,
-            "room_type": rm.room_type.type_name if rm.room_type else "Standard",
-        } for rm in rooms.order_by("room_number")[:30]]),
-    })
+    """Today's front desk: arrivals, in-house guests, departures, holds."""
+    return render(request, "frontend/receptionist_dashboard.html", dashboards.receptionist_context(request))
 
 
 @ensure_csrf_cookie
-@_role_required("accountant", "manager", "admin")
+@_duty_required(roles.VIEW_FINANCE)
 def accountant_dashboard(request):
-    """Accountant/financial dashboard."""
-    from apps.billing.models import Payment
-    invoices = Invoice.objects.select_related("reservation", "reservation__guest").order_by("-issue_date")
-    payments = Payment.objects.select_related("invoice", "invoice__reservation__guest").order_by("-payment_date")
-    if request.user.hotel_id:
-        invoices = invoices.filter(hotel_id=request.user.hotel_id)
-        payments = payments.filter(hotel_id=request.user.hotel_id)
-    return render(request, "frontend/accountant_dashboard.html", {
-        "active": "finance",
-        "invoice_count": invoices.count(),
-        "unpaid_invoice_count": invoices.filter(status=Invoice.InvoiceStatus.UNPAID).count(),
-        "paid_invoice_count": invoices.filter(status=Invoice.InvoiceStatus.PAID).count(),
-        "recent_invoices": invoices[:10],
-        "recent_payments": payments[:10],
-        "invoices_json": json.dumps([{
-            "id": i.id,
-            "guest_name": i.reservation.guest.guest_name if i.reservation and i.reservation.guest else "-",
-            "total_amount": str(i.total_amount),
-            "balance_due": str(i.balance_due),
-            "status": i.status,
-        } for i in invoices[:10]]),
-        "payment_methods": Payment.PaymentMethod.choices,
-    })
+    """Money in, money owed."""
+    return render(request, "frontend/accountant_dashboard.html", dashboards.accountant_context(request))
 
 
 @ensure_csrf_cookie
-@_role_required("housekeeping", "manager", "admin")
+@_duty_required(roles.HOUSEKEEPING_STATUS, roles.MAINTENANCE)
 def housekeeping_dashboard(request):
-    """Housekeeping operations dashboard."""
-    from apps.rooms.models import Maintenance
-    rooms = Room.objects.select_related("room_type", "hotel")
-    maintenance = Maintenance.objects.select_related("room", "room__room_type", "staff").exclude(status=Maintenance.MaintenanceStatus.RESOLVED).exclude(status=Maintenance.MaintenanceStatus.CLOSED)
-    if request.user.hotel_id:
-        rooms = rooms.filter(hotel_id=request.user.hotel_id)
-        maintenance = maintenance.filter(room__hotel_id=request.user.hotel_id)
-    return render(request, "frontend/housekeeping_dashboard.html", {
-        "active": "dashboard",
-        "dirty_rooms": rooms.filter(housekeeping_status=Room.HousekeepingStatus.DIRTY).order_by("room_number"),
-        "clean_rooms": rooms.filter(housekeeping_status=Room.HousekeepingStatus.CLEAN).order_by("room_number"),
-        "inspected_rooms": rooms.filter(housekeeping_status=Room.HousekeepingStatus.INSPECTED).order_by("room_number"),
-        "maintenance_tasks": maintenance.order_by("-report_date")[:20],
-        "room_inventory": rooms.order_by("room_number")[:40],
-        "rooms_json": json.dumps([{
-            "id": rm.id, "room_number": rm.room_number, "status": rm.status,
-            "housekeeping_status": rm.housekeeping_status, "hotel_id": rm.hotel_id,
-        } for rm in rooms.order_by("room_number")[:40]]),
-    })
+    """Rooms to clean and inspect, turnovers, and repairs."""
+    return render(request, "frontend/housekeeping_dashboard.html", dashboards.housekeeping_context(request))
 
 
 @ensure_csrf_cookie
-@_role_required("admin", "manager")
+@_duty_required(roles.MANAGE_PROPERTY, roles.MANAGE_STAFF, roles.MANAGE_HOTELS)
 def admin_management(request):
     """Admin management page for rooms, images, and employees."""
     from apps.rooms.models import Room, Maintenance
     from apps.accounts.models import Staff
     
     user = request.user
-    role = (user.role or "").lower()
-    is_admin = role == "admin"
-    
+    is_admin = roles.can(user, roles.MANAGE_HOTELS)
+
     staff_qs = Staff.objects.all()
     rooms_qs = Room.objects.select_related("room_type", "hotel").all()
     hotels_qs = Hotel.objects.all()
-    maintenance_qs = Maintenance.objects.select_related("room", "staff").order_by("-report_date")[:20]
-    
-    if user.hotel_id and not is_admin:
-        staff_qs = staff_qs.filter(hotel_id=user.hotel_id)
-        rooms_qs = rooms_qs.filter(hotel_id=user.hotel_id)
-        maintenance_qs = maintenance_qs.filter(room__hotel_id=user.hotel_id)
+    maintenance_qs = Maintenance.objects.select_related("room", "staff").order_by("-report_date")
+
+    staff_qs = _hotel_scope(staff_qs, user)
+    rooms_qs = _hotel_scope(rooms_qs, user)
+    maintenance_qs = _hotel_scope(maintenance_qs, user, "room__hotel_id")[:20]
     
     context = {
         "active": "manage",
@@ -1380,20 +1297,14 @@ def admin_management(request):
 
 ROOM_STATUSES = Room.RoomStatus.choices
 ROOM_HOUSEKEEPING = Room.HousekeepingStatus.choices
-STAFF_ROLES = ("admin", "manager", "receptionist", "accountant", "housekeeping")
+STAFF_ROLES = roles.STAFF_ROLES
 
 
-def _admin_manage_context(request):
-    """Return (is_admin, hotel_id) for admin/manager API callers, else None."""
-    if not request.user.is_authenticated:
+def _admin_manage_context(request, duty):
+    """Return (acts_on_all_hotels, hotel_id) when the user's role carries ``duty``, else None."""
+    if not roles.can(request.user, duty):
         return None
-    role = (request.user.role or "").lower()
-    # Allow superusers to act as global admins
-    if getattr(request.user, "is_superuser", False):
-        return True, request.user.hotel_id
-    if role not in ("admin", "manager"):
-        return None
-    return role == "admin", request.user.hotel_id
+    return is_global_user(request.user), request.user.hotel_id
 
 
 def _payload_json(request):
@@ -1406,7 +1317,7 @@ def _payload_json(request):
 @require_http_methods(["POST"])
 def admin_room_save(request):
     """Create or update a room. Managers are scoped to their own hotel."""
-    ctx = _admin_manage_context(request)
+    ctx = _admin_manage_context(request, roles.MANAGE_PROPERTY)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to manage rooms."}, status=403)
     is_admin, hotel_id = ctx
@@ -1486,7 +1397,7 @@ def admin_room_save(request):
 @require_http_methods(["POST"])
 def admin_room_delete(request):
     """Delete a room. Occupied/reserved rooms cannot be removed."""
-    ctx = _admin_manage_context(request)
+    ctx = _admin_manage_context(request, roles.MANAGE_PROPERTY)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to manage rooms."}, status=403)
     is_admin, hotel_id = ctx
@@ -1513,7 +1424,7 @@ def admin_room_delete(request):
 @require_http_methods(["POST"])
 def admin_staff_save(request):
     """Create or update an employee. Managers are scoped to their own hotel."""
-    ctx = _admin_manage_context(request)
+    ctx = _admin_manage_context(request, roles.MANAGE_STAFF)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to manage employees."}, status=403)
     is_admin, hotel_id = ctx
@@ -1553,6 +1464,8 @@ def admin_staff_save(request):
     if not is_admin:
         target_hotel_id = hotel_id
     hotel = Hotel.objects.filter(pk=target_hotel_id).first() if target_hotel_id else None
+    if roles.needs_hotel(role) and hotel is None:
+        return JsonResponse({"detail": f"Choose the hotel this {role} works at."}, status=400)
 
     if staff is None:
         if len(password) < 8:
@@ -1581,7 +1494,7 @@ def admin_staff_save(request):
 @require_http_methods(["POST"])
 def admin_staff_delete(request):
     """Remove an employee. Admins and the current user cannot be removed."""
-    ctx = _admin_manage_context(request)
+    ctx = _admin_manage_context(request, roles.MANAGE_STAFF)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to manage employees."}, status=403)
     is_admin, hotel_id = ctx
@@ -1608,7 +1521,7 @@ def admin_staff_delete(request):
 @require_http_methods(["POST"])
 def admin_hotel_save(request):
     """Create or update a hotel (admins only). Accepts JSON or multipart (image)."""
-    ctx = _admin_manage_context(request)
+    ctx = _admin_manage_context(request, roles.MANAGE_HOTELS)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to manage hotels."}, status=403)
     is_admin, _ = ctx
@@ -1665,7 +1578,7 @@ def admin_hotel_save(request):
 @require_http_methods(["POST"])
 def admin_hotel_delete(request):
     """Delete a hotel (admins only)."""
-    ctx = _admin_manage_context(request)
+    ctx = _admin_manage_context(request, roles.MANAGE_HOTELS)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to manage hotels."}, status=403)
     is_admin, _ = ctx
@@ -1692,25 +1605,19 @@ def design_system(request):
 
 # ─── Staff Dashboard Operations API (JSON, session-auth, CSRF-protected) ───
 
-def _dashboard_context(request, *allowed_roles):
-    """Return (acts_on_all_hotels, hotel_id) for staff API callers, else None.
+def _dashboard_context(request, *duties):
+    """Return (acts_on_all_hotels, hotel_id) when the user's role carries one of ``duties``, else None.
 
-    Only admins and superusers work across hotels. Managers and all other
-    staff are limited to the hotel they are assigned to.
+    Only admins work across hotels; everyone else is limited to their own.
     """
-    if not request.user.is_authenticated:
+    if not roles.can(request.user, *duties):
         return None
-    if getattr(request.user, "is_superuser", False):
-        return True, request.user.hotel_id
-    role = (request.user.role or "").lower()
-    if role not in allowed_roles:
-        return None
-    return role == "admin", request.user.hotel_id
+    return is_global_user(request.user), request.user.hotel_id
 
 
 def _front_desk_reservation(request, action):
     """Shared preamble for reservation operations. Returns (reservation, None) or (None, error_response)."""
-    ctx = _dashboard_context(request, "receptionist", "manager", "admin")
+    ctx = _dashboard_context(request, roles.FRONT_DESK)
     if ctx is None:
         return None, JsonResponse({"detail": f"You do not have permission to {action}."}, status=403)
     is_global, hotel_id = ctx
@@ -1778,7 +1685,7 @@ def staff_cancel_reservation(request):
 @require_http_methods(["POST"])
 def staff_housekeeping_update(request):
     """Update a room's housekeeping status (housekeeping / receptionist / manager / admin)."""
-    ctx = _dashboard_context(request, "housekeeping", "receptionist", "manager", "admin")
+    ctx = _dashboard_context(request, roles.HOUSEKEEPING_STATUS)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to update room status."}, status=403)
     is_global, hotel_id = ctx
@@ -1805,7 +1712,7 @@ def staff_housekeeping_update(request):
 @require_http_methods(["POST"])
 def staff_maintenance_update(request):
     """Advance a maintenance task's status (housekeeping / manager / admin)."""
-    ctx = _dashboard_context(request, "housekeeping", "manager", "admin")
+    ctx = _dashboard_context(request, roles.MAINTENANCE)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to update maintenance."}, status=403)
     is_global, hotel_id = ctx
@@ -1826,11 +1733,39 @@ def staff_maintenance_update(request):
     status = (payload.get("status") or "").strip().upper()
     if status not in dict(Maintenance.MaintenanceStatus.choices):
         return JsonResponse({"detail": "Invalid maintenance status."}, status=400)
+    if status == Maintenance.MaintenanceStatus.CLOSED and not roles.can(request.user, roles.OVERSEE):
+        return JsonResponse({"detail": "Only a manager can sign off (close) a maintenance task."}, status=403)
     task.status = status
     if status in (Maintenance.MaintenanceStatus.RESOLVED, Maintenance.MaintenanceStatus.CLOSED):
         task.resolve_date = timezone.localdate()
     task.save(update_fields=["status", "resolve_date"])
     return JsonResponse({"detail": f"Task for Room {task.room.room_number} marked {status.replace('_', ' ').title()}."})
+
+
+@require_http_methods(["POST"])
+def staff_maintenance_report(request):
+    """Log a new maintenance issue for a room (housekeeping / manager / admin)."""
+    ctx = _dashboard_context(request, roles.MAINTENANCE)
+    if ctx is None:
+        return JsonResponse({"detail": "You do not have permission to report maintenance."}, status=403)
+    is_global, hotel_id = ctx
+    if not is_global and not hotel_id:
+        return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
+    payload = _payload_json(request)
+    if payload is None:
+        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+    from apps.rooms.models import Maintenance
+
+    room = Room.objects.filter(pk=payload.get("room_id")).first()
+    if room is None:
+        return JsonResponse({"detail": "Room not found."}, status=404)
+    if not is_global and room.hotel_id != hotel_id:
+        return JsonResponse({"detail": "You can only report issues at your hotel."}, status=403)
+    issue = (payload.get("issue") or "").strip()
+    if len(issue) < 5:
+        return JsonResponse({"detail": "Describe the issue in a few words."}, status=400)
+    Maintenance.objects.create(room=room, hotel=room.hotel, issue=issue[:1000], staff=request.user)
+    return JsonResponse({"detail": f"Issue logged for Room {room.room_number}."}, status=201)
 
 
 @require_http_methods(["POST"])
@@ -1854,7 +1789,7 @@ def staff_assign_room(request):
 @require_http_methods(["GET"])
 def accountant_export(request):
     """Download invoices + payments as a CSV report (accountant / manager / admin)."""
-    ctx = _dashboard_context(request, "accountant", "manager", "admin")
+    ctx = _dashboard_context(request, roles.EXPORT_REPORTS)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to export reports."}, status=403)
     is_global, hotel_id = ctx
@@ -1887,7 +1822,7 @@ def accountant_export(request):
 @require_http_methods(["GET"])
 def staff_guest_search(request):
     """Search guests by name/email/phone so reception can prefill a walk-in booking."""
-    ctx = _dashboard_context(request, "receptionist", "manager", "admin")
+    ctx = _dashboard_context(request, roles.FRONT_DESK)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to search guests."}, status=403)
     query = (request.GET.get("q") or "").strip()
@@ -1911,7 +1846,7 @@ def staff_guest_search(request):
 @require_http_methods(["POST"])
 def staff_record_payment(request):
     """Record a payment against an invoice and update its status (accountant / manager / admin)."""
-    ctx = _dashboard_context(request, "accountant", "manager", "admin")
+    ctx = _dashboard_context(request, roles.BILLING)
     if ctx is None:
         return JsonResponse({"detail": "You do not have permission to record payments."}, status=403)
     is_global, hotel_id = ctx

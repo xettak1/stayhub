@@ -1,71 +1,88 @@
-{% comment %}Role-aware desktop sidebar for staff dashboards. Each dashboard supplies an "active" context variable for highlighting.{% endcomment %}
-{% with role=request.user.role|lower %}
+{% comment %}
+Staff navigation. Every link is shown only to roles whose duties include that
+work (apps/common/roles.py → "duties" from the context processor). Each
+dashboard supplies an "active" context variable for highlighting.
+{% endcomment %}
 <aside class="sidebar hide-mobile" role="navigation" aria-label="Staff navigation">
     <div class="sidebar-header">
         {% if request.user.profile_picture %}<img src="{{ request.user.profile_picture.url }}" alt="{{ request.user.get_full_name }}" class="avatar">
         {% else %}<div class="avatar avatar-initials">{{ request.user.first_name|default:request.user.username|first|upper }}</div>{% endif %}
         <div>
             <p class="font-label-md text-on-surface font-semibold">{{ request.user.staff_name|default:request.user.get_full_name }}</p>
-            <p class="font-label-sm text-on-surface-variant">{{ request.user.role|title }}</p>
+            <p class="font-label-sm text-on-surface-variant">{{ user_role|title }}</p>
         </div>
     </div>
     <nav class="sidebar-nav">
         <div class="sidebar-section">
             <p class="sidebar-section-title">Overview</p>
-            <a class="sidebar-link {% if active == 'dashboard' %}active{% endif %}"
-               href="{% if role == 'admin' or role == 'manager' %}{% url 'manager_dashboard' %}{% elif role == 'receptionist' %}{% url 'receptionist_dashboard' %}{% elif role == 'accountant' %}{% url 'accountant_dashboard' %}{% else %}{% url 'housekeeping_dashboard' %}{% endif %}">
+            <a class="sidebar-link {% if active == 'dashboard' %}active{% endif %}" href="{% url staff_home %}">
                 <span class="material-symbols-outlined">dashboard</span>Dashboard
             </a>
-            <a class="sidebar-link {% if active == 'bookings' %}active{% endif %}"
-               href="{% if role == 'housekeeping' %}{% url 'booking' %}{% else %}{% url 'staff_reservations' %}{% endif %}">
+            {% if "view_reservations" in duties %}
+            <a class="sidebar-link {% if active == 'bookings' %}active{% endif %}" href="{% url 'staff_reservations' %}">
                 <span class="material-symbols-outlined">calendar_today</span>Reservations
             </a>
-            {% if role == 'receptionist' or role == 'manager' or role == 'admin' %}
+            {% endif %}
+        </div>
+
+        {% if "front_desk" in duties %}
+        <div class="sidebar-section">
+            <p class="sidebar-section-title">Front Desk</p>
+            {% if staff_home != 'receptionist_dashboard' %}
+            <a class="sidebar-link {% if active == 'assign' %}active{% endif %}" href="{% url 'receptionist_dashboard' %}">
+                <span class="material-symbols-outlined">concierge</span>Front Desk
+            </a>
+            {% endif %}
             <a class="sidebar-link {% if active == 'walkin' %}active{% endif %}" href="{% url 'walkin_booking' %}">
                 <span class="material-symbols-outlined">person_add</span>Walk-in Booking
             </a>
-            {% endif %}
-            {% if role == 'admin' or role == 'manager' %}
-            <a class="sidebar-link {% if active == 'manage' %}active{% endif %}" href="{% url 'admin_management' %}">
-                <span class="material-symbols-outlined">meeting_room</span>Rooms &amp; Staff
-            </a>
-            <a class="sidebar-link {% if active == 'housekeeping' %}active{% endif %}" href="{% url 'housekeeping_dashboard' %}">
-                <span class="material-symbols-outlined">cleaning_services</span>Housekeeping
-            </a>
-            {% endif %}
         </div>
-        {% if role == 'admin' or role == 'manager' or role == 'accountant' %}
+        {% endif %}
+
+        {% if "housekeeping_status" in duties or "maintenance" in duties %}
+        {% if staff_home != 'housekeeping_dashboard' %}
         <div class="sidebar-section">
-            <p class="sidebar-section-title">Finance</p>
-            <a class="sidebar-link {% if active == 'finance' %}active{% endif %}" href="{% url 'accountant_dashboard' %}">
-                <span class="material-symbols-outlined">receipt_long</span>Invoices &amp; Payments
-            </a>
-            <a class="sidebar-link" href="{% url 'accountant_export' %}">
-                <span class="material-symbols-outlined">bar_chart</span>Export CSV
+            <p class="sidebar-section-title">Rooms</p>
+            <a class="sidebar-link {% if active == 'housekeeping' %}active{% endif %}" href="{% url 'housekeeping_dashboard' %}">
+                <span class="material-symbols-outlined">cleaning_services</span>{% if "housekeeping_status" in duties %}Housekeeping{% else %}Maintenance{% endif %}
             </a>
         </div>
         {% endif %}
-        {% if role == 'admin' or role == 'manager' %}
+        {% endif %}
+
+        {% if "view_finance" in duties %}
         <div class="sidebar-section">
-            <p class="sidebar-section-title">Staff</p>
+            <p class="sidebar-section-title">Finance</p>
+            {% if staff_home != 'accountant_dashboard' %}
+            <a class="sidebar-link {% if active == 'finance' %}active{% endif %}" href="{% url 'accountant_dashboard' %}">
+                <span class="material-symbols-outlined">receipt_long</span>Invoices &amp; Payments
+            </a>
+            {% endif %}
+            {% if "export_reports" in duties %}
+            <a class="sidebar-link" href="{% url 'accountant_export' %}">
+                <span class="material-symbols-outlined">bar_chart</span>Export CSV
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if "manage_property" in duties or "manage_staff" in duties %}
+        <div class="sidebar-section">
+            <p class="sidebar-section-title">Management</p>
+            <a class="sidebar-link {% if active == 'manage' %}active{% endif %}" href="{% url 'admin_management' %}">
+                <span class="material-symbols-outlined">meeting_room</span>Rooms &amp; Staff
+            </a>
             <a class="sidebar-link" href="{% url 'team' %}">
                 <span class="material-symbols-outlined">badge</span>Team
             </a>
         </div>
         {% endif %}
-        {% if role == 'receptionist' %}
+
+        {% if "manage_hotels" in duties %}
         <div class="sidebar-section">
-            <p class="sidebar-section-title">Operations</p>
-            <a class="sidebar-link {% if active == 'assign' %}active{% endif %}" href="{% url 'receptionist_dashboard' %}">
-                <span class="material-symbols-outlined">meeting_room</span>Assign Room
-            </a>
-        </div>
-        {% endif %}
-        {% if role == 'housekeeping' %}
-        <div class="sidebar-section">
-            <p class="sidebar-section-title">Operations</p>
-            <a class="sidebar-link {% if active == 'maintenance' %}active{% endif %}" href="{% url 'housekeeping_dashboard' %}">
-                <span class="material-symbols-outlined">build</span>Maintenance
+            <p class="sidebar-section-title">System</p>
+            <a class="sidebar-link" href="{% url 'admin:index' %}">
+                <span class="material-symbols-outlined">admin_panel_settings</span>System Admin
             </a>
         </div>
         {% endif %}
@@ -75,4 +92,3 @@
         <a class="sidebar-link" href="{% url 'logout' %}"><span class="material-symbols-outlined">logout</span>Sign Out</a>
     </div>
 </aside>
-{% endwith %}

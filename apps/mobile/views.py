@@ -14,6 +14,8 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from apps.notifications.models import Notification
+from apps.common import roles
+from apps.common.mixins import is_global_user
 from apps.reservations.booking import BookingError, availability, lifecycle
 from apps.reservations.booking.dates import Stay
 from apps.reservations.booking.pricing import nightly_rate
@@ -21,23 +23,16 @@ from apps.reservations.models import Reservation
 from apps.rooms.models import Room
 
 
-FRONT_DESK_ROLES = ("receptionist", "manager", "admin")
-HOUSEKEEPING_ROLES = ("housekeeping", "receptionist", "manager", "admin")
-
-
-def _staff_scope(request, roles):
+def _staff_scope(request, duty):
     """Return ((is_global, hotel_id), None) or (None, error_response)."""
     user = request.user
     if not user.is_authenticated:
         return None, JsonResponse({"detail": "Authentication required."}, status=401)
-    if getattr(user, "is_superuser", False):
-        return (True, user.hotel_id), None
-    role = (getattr(user, "role", "") or "").lower()
-    if role not in roles:
-        return None, JsonResponse({"detail": "You do not have permission to do this."}, status=403)
-    if role != "admin" and not user.hotel_id:
+    if not roles.can(user, duty):
+        return None, JsonResponse({"detail": "This is not part of your role's duties."}, status=403)
+    if not is_global_user(user) and not user.hotel_id:
         return None, JsonResponse({"detail": "You are not assigned to a hotel."}, status=400)
-    return (role == "admin", user.hotel_id), None
+    return (is_global_user(user), user.hotel_id), None
 
 
 def _json_body(request):
@@ -85,7 +80,7 @@ def _scoped_reservation(request, payload, scope):
 @require_http_methods(["POST"])
 def mobile_checkin(request):
     """Check a reservation in. An optional room_id assigns that room first."""
-    scope, error = _staff_scope(request, FRONT_DESK_ROLES)
+    scope, error = _staff_scope(request, roles.FRONT_DESK)
     if error:
         return error
     payload = _json_body(request)
@@ -115,7 +110,7 @@ def mobile_checkin(request):
 
 @require_http_methods(["POST"])
 def mobile_checkout(request):
-    scope, error = _staff_scope(request, FRONT_DESK_ROLES)
+    scope, error = _staff_scope(request, roles.FRONT_DESK)
     if error:
         return error
     payload = _json_body(request)
@@ -134,7 +129,7 @@ def mobile_checkout(request):
 @require_http_methods(["POST"])
 def mobile_housekeeping_update(request):
     """Set a room's housekeeping status (form-encoded room_id + status)."""
-    scope, error = _staff_scope(request, HOUSEKEEPING_ROLES)
+    scope, error = _staff_scope(request, roles.HOUSEKEEPING_STATUS)
     if error:
         return error
     is_global, hotel_id = scope

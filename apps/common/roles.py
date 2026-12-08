@@ -1,0 +1,95 @@
+"""
+Who does what: the single table of staff duties.
+
+Every page, staff action, mobile endpoint, REST endpoint and menu link asks
+``can(user, DUTY)``. Changing what a role may do means editing ROLE_DUTIES
+below and nothing else.
+
+  admin         everything, at every hotel (Django superuser)
+  manager       runs one hotel: rooms, staff, maintenance sign-off, sees
+                reservations / guests / finances, exports reports.
+                Does not do the clerks' work (check-ins, taking payments,
+                cleaning status).
+  receptionist  the front desk: walk-in bookings, assigning rooms,
+                check-in / check-out, cancellations and no-shows, guests.
+  accountant    money: invoices, recording payments, reports. Can read
+                reservations for context.
+  housekeeping  rooms' cleanliness and maintenance tasks.
+
+Everyone except admins is limited to their own hotel (see
+apps.common.mixins.is_global_user).
+"""
+
+ADMIN = "admin"
+MANAGER = "manager"
+RECEPTIONIST = "receptionist"
+ACCOUNTANT = "accountant"
+HOUSEKEEPING = "housekeeping"
+STAFF_ROLES = (ADMIN, MANAGER, RECEPTIONIST, ACCOUNTANT, HOUSEKEEPING)
+
+# ── Duties ─────────────────────────────────────────────────────────
+OVERSEE = "oversee"                    # hotel overview dashboard
+MANAGE_HOTELS = "manage_hotels"        # create / edit / delete hotels
+MANAGE_PROPERTY = "manage_property"    # rooms, room types, services
+MANAGE_STAFF = "manage_staff"          # staff accounts and departments
+VIEW_RESERVATIONS = "view_reservations"
+VIEW_GUESTS = "view_guests"
+FRONT_DESK = "front_desk"              # walk-ins, assign room, check in/out, cancel, no-show
+VIEW_FINANCE = "view_finance"          # invoices and payments (read)
+BILLING = "billing"                    # record payments
+EXPORT_REPORTS = "export_reports"
+VIEW_ROOMS = "view_rooms"
+HOUSEKEEPING_STATUS = "housekeeping_status"  # mark rooms dirty / clean / inspected
+MAINTENANCE = "maintenance"            # report and progress maintenance tasks
+
+ALL_DUTIES = frozenset({
+    OVERSEE, MANAGE_HOTELS, MANAGE_PROPERTY, MANAGE_STAFF, VIEW_RESERVATIONS, VIEW_GUESTS,
+    FRONT_DESK, VIEW_FINANCE, BILLING, EXPORT_REPORTS, VIEW_ROOMS, HOUSEKEEPING_STATUS, MAINTENANCE,
+})
+
+ROLE_DUTIES = {
+    ADMIN: ALL_DUTIES,
+    MANAGER: frozenset({
+        OVERSEE, MANAGE_PROPERTY, MANAGE_STAFF, VIEW_RESERVATIONS, VIEW_GUESTS,
+        VIEW_FINANCE, EXPORT_REPORTS, VIEW_ROOMS, MAINTENANCE,
+    }),
+    RECEPTIONIST: frozenset({FRONT_DESK, VIEW_RESERVATIONS, VIEW_GUESTS, VIEW_ROOMS}),
+    ACCOUNTANT: frozenset({BILLING, VIEW_FINANCE, EXPORT_REPORTS, VIEW_RESERVATIONS}),
+    HOUSEKEEPING: frozenset({HOUSEKEEPING_STATUS, MAINTENANCE, VIEW_ROOMS}),
+}
+
+# Where each role lands after signing in.
+HOME_PAGES = {
+    ADMIN: "admin_dashboard",
+    MANAGER: "manager_dashboard",
+    RECEPTIONIST: "receptionist_dashboard",
+    ACCOUNTANT: "accountant_dashboard",
+    HOUSEKEEPING: "housekeeping_dashboard",
+}
+
+
+def role_of(user):
+    if user is None or not getattr(user, "is_authenticated", False):
+        return ""
+    if getattr(user, "is_superuser", False):
+        return ADMIN
+    return (getattr(user, "role", "") or "").strip().lower()
+
+
+def duties_of(user):
+    return ROLE_DUTIES.get(role_of(user), frozenset())
+
+
+def can(user, *duties):
+    """True when the user has at least one of ``duties``."""
+    owned = duties_of(user)
+    return any(duty in owned for duty in duties)
+
+
+def needs_hotel(role):
+    """Every role except admin works at exactly one hotel."""
+    return (role or "").strip().lower() in STAFF_ROLES and (role or "").strip().lower() != ADMIN
+
+
+def is_staff_member(user):
+    return role_of(user) in STAFF_ROLES

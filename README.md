@@ -19,6 +19,7 @@ A full-stack hotel management platform that lets guests discover and book rooms 
 - [Configuration (Environment Variables)](#configuration-environment-variables)
 - [Seed Data](#seed-data)
 - [Staff Roles](#staff-roles)
+- [Booking Engine](#booking-engine)
 - [Web Pages & Flow](#web-pages--flow)
 - [REST API](#rest-api)
 - [Payments (Paystack)](#payments-paystack)
@@ -41,16 +42,17 @@ A full-stack hotel management platform that lets guests discover and book rooms 
 - Reservation status polling and guest profile management
 - Google OAuth sign-in, password reset, 2FA verification
 
-### Staff (Role-Based Dashboards)
-- **Admin / Manager:** KPIs, today's check-ins/check-outs, live room grid, recent reservations & maintenance, tabbed admin management (Rooms, Employees, Hotels, Maintenance)
-- **Receptionist:** arrivals/departures, room grid, Find Guest / New Walk-in actions, plus a dedicated **walk-in booking** page (`/staff/walkin/`) that captures the client's details (name, email, phone, national ID, nationality) and takes **mobile-money-only** Paystack payment
-- **Admin / Manager / Receptionist / Accountant:** full **staff reservations** list (`/staff/reservations/`) with status filters, and per-reservation details (guest ID, invoice, payments, check-in/out)
-- **Accountant:** invoices, payments, paid/unpaid financial overview
-- **Housekeeping:** dirty/clean/inspected room buckets, open maintenance tasks
-- Staff profiles with picture upload and change password
+### Staff (one dashboard per role)
+Each role gets its own dashboard with only the work that role does (see [Staff Roles](#staff-roles)):
+- **Admin** (`/admin-dashboard/`): every hotel side by side (occupancy, revenue this month, money owed, open repairs), staff by role, staff missing a hotel, stale unpaid holds, alerts; plus Django admin (`/admin/`) with full superuser rights.
+- **Manager** (`/manager/`): their hotel's occupancy, room board, today's arrivals/departures, revenue today/this month, money owed, the next 7 days, team by role, repairs waiting for sign-off, guest ratings and recent feedback.
+- **Receptionist** (`/receptionist/`): arrivals (with rooms ready to assign), in-house guests, departures and overdue check-outs, one-click check-in / check-out / cancel, room board, upcoming stays, bookings awaiting payment, plus the **walk-in booking** page (`/staff/walkin/`) with **mobile-money-only** Paystack payment.
+- **Accountant** (`/accountant/`): collected today / this month, money owed, open invoices with **Record payment**, latest payments, takings by method, CSV export.
+- **Housekeeping** (`/housekeeping/`): rooms to clean (rooms with a guest arriving today first), rooms to inspect, today's turnovers, repairs (start / mark fixed) and a **Report an issue** form.
+- Shared: staff reservations list (`/staff/reservations/`) and reservation detail for roles that view bookings, staff profile with picture upload and password change. The sidebar and mobile nav show only the links a role may use.
 
 ### Platform
-- **Branch scoping:** branch staff only see data for their assigned hotel; managers/admins see everything
+- **Branch scoping:** every non-admin staff member belongs to one hotel and only sees that hotel's data; admins see every hotel
 - **Notifications** model for system events (bookings, payments, logins, …)
 - Health-check endpoint for the database
 - Mobile API endpoints for check-in/check-out and housekeeping updates
@@ -63,7 +65,9 @@ A full-stack hotel management platform that lets guests discover and book rooms 
 |-------|------------|
 | Backend | Python 3.12+, Django 6.0.6, Django REST Framework 3.17 |
 | Auth | SimpleJWT (API), Django sessions (web), custom 2FA |
-| Database | SQLite (default) / PostgreSQL (via `DB_ENGINE`) |
+| Database | SQLite (default) / PostgreSQL via `DATABASE_URL` (e.g. Supabase) or `DB_*` |
+| Media storage | Local disk (default) / Amazon S3 or Supabase Storage via django-storages |
+| Hosting | Vercel (`vercel.json`, WhiteNoise for static files) |
 | API tooling | django-filter, drf-spectacular (OpenAPI), django-cors-headers |
 | Payments | Paystack (requests-based) |
 | Email/SMS | Brevo (custom Django email backend + transactional SMS) |
@@ -79,13 +83,13 @@ project/
 ├── apps/                        # Django apps (one per domain)
 │   ├── accounts/                # Custom user model (Staff), roles, profile pictures
 │   ├── billing/                 # Invoices, Payments, Paystack checkout/webhook
-│   ├── common/                  # BranchScopedQuerysetMixin, MANAGER_ROLES
+│   ├── common/                  # roles.py (role → duties), HasDuty permission, branch scoping mixin
 │   ├── feedback/                # Guest reviews (1–5 stars, one per stay)
 │   ├── guests/                  # Walk-in guest records
 │   ├── hotels/                  # Hotel properties (categories) + departments
 │   ├── mobile/                  # API endpoints for the React Native app
 │   ├── notifications/           # System notifications
-│   ├── reservations/            # Reservations + RoomReservation (multi-room M2M)
+│   ├── reservations/            # Reservations + RoomReservation; booking/ = the booking engine
 │   ├── rooms/                   # RoomType, Room, Maintenance
 │   └── services/                # Service catalogue + service requests
 ├── config/                      # Django project settings, URL routing, WSGI/ASGI
@@ -93,6 +97,7 @@ project/
 │   ├── templates/frontend/      # All web pages (guest + staff)
 │   ├── static/frontend/         # CSS design system, JS, fonts
 │   ├── views.py                 # Web pages + booking/auth API handlers
+│   ├── dashboards.py            # Data for each role's dashboard
 │   └── email_backend.py         # Brevo transactional email backend
 ├── mobile-app/                  # React Native / Expo guest app
 │   └── src/screens/             # Login, Home, Search, Bookings, Profile
@@ -149,7 +154,7 @@ python manage.py seed_full_demo
 
 ### 4. Create an admin (if you didn't use the sample accounts)
 
-Visit `http://localhost:8000/admin-signup/` while no staff account exists — the **first account is automatically an admin**. If you already ran `create_sample_accounts`, sign in with `admin@stayhub.com` instead.
+Either run `python manage.py createsuperuser` (a superuser is automatically given the `admin` role), or visit `http://localhost:8000/admin-signup/` while no staff account exists — the **first account is automatically an admin**. If you already ran `create_sample_accounts`, sign in with `admin@stayhub.com` instead.
 
 ### 5. Run the server
 
@@ -179,8 +184,15 @@ All settings are read from environment variables via `python-decouple` (put them
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `DB_ENGINE` | `sqlite` | `postgres` (or `postgresql`) switches to PostgreSQL |
-| `DB_NAME` / `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` | — | PostgreSQL connection (used when `DB_ENGINE=postgres`) |
+| `SECRET_KEY` / `DEBUG` / `ALLOWED_HOSTS` / `BASE_URL` | dev defaults | Set a real key, `DEBUG=False` and your domain in production |
+| `DATABASE_URL` | — | Full Postgres URL (e.g. Supabase); takes priority over `DB_*`. SSL is required automatically |
+| `DB_ENGINE` | `sqlite` | `postgres` (or `postgresql`) switches to PostgreSQL using the `DB_*` variables |
+| `DB_NAME` / `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` / `DB_SSLMODE` | — | PostgreSQL connection (used when `DB_ENGINE=postgres` and no `DATABASE_URL`) |
+| `AWS_STORAGE_BUCKET_NAME` | — | Turns on S3 media storage when set |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_S3_REGION_NAME` | — | S3 credentials and bucket region |
+| `AWS_S3_ENDPOINT_URL` / `AWS_S3_CUSTOM_DOMAIN` / `AWS_LOCATION` / `AWS_QUERYSTRING_AUTH` | — | Optional: S3-compatible endpoint (Supabase Storage), CDN domain, key prefix, signed URLs |
+| `BOOKING_HOLD_MINUTES` | `30` | How long an unpaid online booking holds its room |
+| `PAYSTACK_WEBHOOK_URL` | — | Public webhook URL to register with Paystack |
 | `PAYSTACK_PUBLIC_KEY` | `` | Paystack public key (configured; checkout is server-side redirect) |
 | `PAYSTACK_SECRET_KEY` | `` | Paystack secret key (checkout init, webhook verification) |
 | `PAYSTACK_RETURN_URL` | `http://localhost:8000/booking/` | Where Paystack sends the guest after payment |
@@ -223,7 +235,48 @@ All commands are merge-safe (`update_or_create` / `get_or_create`) and safe to r
 | `housekeeping` | Housekeeping dashboard (rooms, maintenance); only their own hotel's data |
 | `guest` | Public guest pages; cannot access staff pages |
 
-Branch scoping is enforced by `BranchScopedQuerysetMixin` (in `apps/common/mixins.py`) across every API viewset, and by `_role_required` + per-view filtering on the web dashboards.
+Each role does its own work, nothing more and nothing less. Roles map to **duties** in `apps/common/roles.py`, and every web page, staff action and API viewset checks a duty, never a role name:
+
+| Duty | Admin | Manager | Receptionist | Accountant | Housekeeping |
+|------|:-:|:-:|:-:|:-:|:-:|
+| Manage hotels (all branches) | ✓ | | | | |
+| Oversee the hotel (dashboard, sign off repairs, feedback) | ✓ | ✓ | | | |
+| Manage rooms, room types, services | ✓ | ✓ | | | |
+| Manage staff (own hotel for managers; no admins) | ✓ | ✓ | | | |
+| View reservations | ✓ | ✓ | ✓ | ✓ | |
+| View guests | ✓ | ✓ | ✓ | | |
+| Front desk (book walk-ins, assign rooms, check in/out, cancel) | ✓ | | ✓ | | |
+| View finance | ✓ | ✓ | | ✓ | |
+| Billing (record payments) | ✓ | | | ✓ | |
+| Export reports | ✓ | ✓ | | ✓ | |
+| View rooms | ✓ | ✓ | ✓ | | ✓ |
+| Update cleaning status | ✓ | | | | ✓ |
+| Maintenance (report, start, mark fixed) | ✓ | ✓ | | | ✓ |
+
+Rules that go with it:
+- **Admin = superuser.** The `admin` role and Django's `is_superuser`/`is_staff` flags are kept in step automatically, so admins have full rights in Django admin (`/admin/`). Removing the admin role removes superuser rights.
+- **Every non-admin staff member must have a hotel.** Creating or editing a manager, receptionist, accountant or housekeeper without one is rejected, both in the web UI and the API.
+- **No privilege escalation through the API:** `is_staff`/`is_superuser` are read-only, managers cannot create or edit admins, change their own role, or move staff to another hotel.
+- **Branch scoping:** `BranchScopedQuerysetMixin` (`apps/common/mixins.py`) limits every API viewset to the user's hotel; the web dashboards do the same in `frontend/dashboards.py`. Staff without a hotel see nothing.
+- Staff who open a page outside their duties get `access_denied.html` (HTTP 403).
+
+---
+
+## Booking Engine
+
+All booking rules live in one package, `apps/reservations/booking/`, used by the web pages, the REST API, the mobile API, Django admin and the management commands:
+
+| Module | Responsibility |
+|--------|----------------|
+| `dates.py` | `Stay` — parses and validates check-in/check-out (no past dates, at least one night) |
+| `availability.py` | Which rooms are free for a stay; unpaid online bookings hold a room for `BOOKING_HOLD_MINUTES` |
+| `pricing.py` | `nightly rate × nights + ₵45 service fee + 12% tax` |
+| `guests.py` | Guest details and Ghana Card validation; finds or creates the guest record |
+| `place.py` | `place_booking()` — locks the room, creates the reservation and invoice (re-uses the guest's own pending booking for the same room and dates) |
+| `payments.py` | Applies a payment once per reference (webhook and verify can't double-count), records desk payments, alerts managers |
+| `lifecycle.py` | Assign room, check in, check out (blocked while money is owed), cancel / no-show, release expired holds |
+
+Any rule violation raises `BookingError`, which the views turn into a clear message and HTTP status (usually 409).
 
 ---
 
@@ -232,7 +285,7 @@ Branch scoping is enforced by `BranchScopedQuerysetMixin` (in `apps/common/mixin
 The complete page map, navigation flow, and guard rules live in **[`PAGE_FLOW.md`](PAGE_FLOW.md)**. Quick overview:
 
 - **Guest:** `/` (splash) → `/landing/` → `/signin/` or `/create-account/` → `/home/` → `/explore/?category=…&q=…` → `/hotel-details/?hotel=…` → `/booking/` → `/reservation-confirmed/`
-- **Staff:** `/staff-login/` → role dashboard (`/manager/`, `/receptionist/`, `/accountant/`, `/housekeeping/`) + `/admin-management/` + `/staff-profile/`
+- **Staff:** `/staff-login/` → the role's own dashboard (`/admin-dashboard/`, `/manager/`, `/receptionist/`, `/accountant/`, `/housekeeping/`) + `/admin-management/` (admins and managers) + `/staff-profile/`
 - **Auth extras:** `/verification-method/` + `/verification/` (2FA), `/password-reset/`, Google OAuth via the sign-in pages
 - Unauthorized staff roles get `access_denied.html`; guests who log in as staff are redirected to their dashboard and vice versa.
 
@@ -290,9 +343,8 @@ It uses a stack navigator (Login → SignUp → Main) plus a bottom tab navigato
 Each Django app has a `tests.py`, and there's a root-level integration test script:
 
 ```bash
-python manage.py test               # run all app test suites
-python manage.py test apps.accounts apps.billing apps.feedback apps.guests \
-    apps.hotels apps.reservations apps.rooms apps.services   # or specific apps
+python manage.py test apps frontend --parallel 4   # all suites
+python manage.py test apps.reservations            # or one app
 python test_integration.py          # manual/integration smoke checks
 ```
 
@@ -300,12 +352,20 @@ python test_integration.py          # manual/integration smoke checks
 
 ## Deployment Notes
 
+### Vercel + Supabase + S3
+1. **Database (Supabase):** create a project, copy the *Transaction pooler* connection string (port 6543) and set it as `DATABASE_URL`. Run migrations once from your machine against it: `DATABASE_URL=... python manage.py migrate`, then `createsuperuser`.
+2. **Media (S3):** create a bucket, an IAM user with `s3:GetObject/PutObject/DeleteObject` on it, and set `AWS_STORAGE_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_REGION_NAME`. (For Supabase Storage instead, also set `AWS_S3_ENDPOINT_URL` to its S3 endpoint.) Vercel's filesystem is read-only, so uploads need this.
+3. **Vercel:** import the repo; `vercel.json` routes every request to `config/wsgi.py`. Add the variables from [`.env.example`](.env.example) in *Project → Settings → Environment Variables* (`DEBUG=False`, `SECRET_KEY`, `ALLOWED_HOSTS`, `BASE_URL`, Paystack, Brevo, Google OAuth). Static files are served by WhiteNoise.
+4. Point Paystack's webhook and callback URLs and Google's OAuth redirect URI at the Vercel domain.
+5. Vercel has no background workers: run `python manage.py release_expired_bookings` from a cron (e.g. Vercel Cron or GitHub Actions) if you want stale holds released between requests.
+
+### General
 - **Debug off:** set `DEBUG=False` and a real `SECRET_KEY` before production.
-- **Database:** set `DB_ENGINE=postgres` and the `DB_*` variables for PostgreSQL.
+- **Database:** use `DATABASE_URL` (or `DB_ENGINE=postgres` with the `DB_*` variables) for PostgreSQL.
 - **Email:** switch `EMAIL_BACKEND` to `django.core.mail.backends.smtp.EmailBackend` (with the `SMTP_*` vars) or to the bundled Brevo backend `frontend.email_backend.BrevoEmailBackend` (with `BREVO_API_KEY`), and configure `DEFAULT_FROM_EMAIL` with a verified sender.
 - **Payments:** use Paystack **test keys** for development, live keys for production. Register the deployed webhook URL with Paystack and keep `PAYSTACK_RETURN_URL` pointing at the deployed booking page.
 - **Google OAuth:** register the exact deployed callback URI in Google Cloud.
-- **Static/media:** run `python manage.py collectstatic` and serve `STATIC_ROOT`; `MEDIA_ROOT` holds uploaded profile/hotel images.
+- **Static/media:** static files are served by WhiteNoise; uploaded profile/hotel images go to S3 when `AWS_STORAGE_BUCKET_NAME` is set, otherwise to `MEDIA_ROOT`.
 - **Hosts:** `ALLOWED_HOSTS` defaults to `"*"` — tighten it and update `CSRF_TRUSTED_ORIGINS` for your domain (ngrok-friendly by default).
 
 ---

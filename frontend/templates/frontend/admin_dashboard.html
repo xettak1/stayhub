@@ -1,0 +1,116 @@
+{% extends "frontend/base.html" %}
+{% load humanize %}
+{% block title %}StayHub | Admin{% endblock %}
+{% block body_class %}bg-background text-on-surface pb-20{% endblock %}
+{% block content %}
+{% include "frontend/components/_staff_sidebar.html" %}
+{% include "frontend/components/_staff_topbar.html" with title="StayHub" subtitle="Admin · All hotels" icon="admin_panel_settings" %}
+
+<main class="pt-20 pb-8 px-4 max-w-6xl mx-auto md:ml-[260px]">
+  <section class="mb-6">
+    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Company overview</h2>
+    <p class="text-on-surface-variant">Every hotel, today. You can act anywhere; managers and their teams run day-to-day work.</p>
+  </section>
+
+  <!-- Company KPIs -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+    <div class="card p-4">
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Hotels</p>
+      <p class="text-2xl font-bold">{{ hotel_count }}</p>
+      <p class="text-xs text-on-surface-variant">{{ room_count }} rooms in total</p>
+    </div>
+    <div class="card p-4">
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Occupancy</p>
+      <p class="text-2xl font-bold">{{ occupancy_percent }}%</p>
+      <p class="text-xs text-on-surface-variant">{{ occupied_rooms }} of {{ sellable_rooms }} sellable rooms</p>
+    </div>
+    <div class="card p-4">
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Collected this month</p>
+      <p class="text-2xl font-bold">GH₵{{ revenue_month|floatformat:2|intcomma }}</p>
+    </div>
+    <div class="card p-4">
+      <p class="text-xs text-on-surface-variant uppercase tracking-wider mb-1">Outstanding</p>
+      <p class="text-2xl font-bold {% if outstanding_total > 0 %}text-error{% endif %}">GH₵{{ outstanding_total|floatformat:2|intcomma }}</p>
+      <p class="text-xs text-on-surface-variant">on unpaid invoices</p>
+    </div>
+  </section>
+
+  <!-- Needs attention -->
+  {% if alerts or staff_without_hotel or stale_holds %}
+  <section class="card p-5 mb-6 border-l-4 border-error">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3 flex items-center gap-2">
+      <span class="material-symbols-outlined text-lg text-error">priority_high</span> Needs your attention
+    </h3>
+    <ul class="space-y-2 text-sm">
+      {% for alert in alerts %}<li class="flex gap-2"><span class="material-symbols-outlined text-base text-error">notifications</span>{{ alert.message }}</li>{% endfor %}
+      {% for member in staff_without_hotel %}<li class="flex gap-2"><span class="material-symbols-outlined text-base text-amber-600">person_off</span>{{ member.staff_name }} ({{ member.role }}) has no hotel and can't work. Assign one in Rooms &amp; Staff.</li>{% endfor %}
+      {% if stale_holds %}<li class="flex gap-2"><span class="material-symbols-outlined text-base">hourglass_disabled</span>{{ stale_holds }} unpaid booking{{ stale_holds|pluralize }} past the payment hold. Run <code>python manage.py release_expired_bookings</code> to cancel them.</li>{% endif %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <!-- Hotels side by side -->
+  <section class="card p-5 mb-6">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold">Hotels</h3>
+      <a href="{% url 'admin_management' %}" class="text-sm text-primary font-semibold hover:underline">Manage hotels</a>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="text-xs text-on-surface-variant uppercase border-b border-outline-variant/20">
+            <th class="pb-2 font-semibold">Hotel</th>
+            <th class="pb-2 font-semibold text-right">Rooms</th>
+            <th class="pb-2 font-semibold text-right">Occupancy</th>
+            <th class="pb-2 font-semibold text-right">Arrivals today</th>
+            <th class="pb-2 font-semibold text-right">Open repairs</th>
+            <th class="pb-2 font-semibold text-right">Staff</th>
+            <th class="pb-2 font-semibold text-right">Collected (month)</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-outline-variant/10">
+          {% for row in hotel_rows %}
+          <tr>
+            <td class="py-3 font-medium">{{ row.hotel.hotel_name }}<p class="text-xs text-on-surface-variant">{{ row.hotel.get_category_display }}</p></td>
+            <td class="py-3 text-right">{{ row.hotel.room_total }}</td>
+            <td class="py-3 text-right">
+              <span class="badge {% if row.occupancy >= 80 %}badge-success{% elif row.occupancy >= 40 %}badge-warning{% else %}badge-outline{% endif %} text-[10px]">{{ row.occupancy }}%</span>
+            </td>
+            <td class="py-3 text-right">{{ row.hotel.arrivals_today }}</td>
+            <td class="py-3 text-right {% if row.hotel.open_tasks %}text-error font-semibold{% endif %}">{{ row.hotel.open_tasks }}</td>
+            <td class="py-3 text-right">{{ row.hotel.staff_total }}</td>
+            <td class="py-3 text-right">GH₵{{ row.revenue|floatformat:2|intcomma }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7" class="py-6 text-center text-on-surface-variant">No hotels yet. <a class="text-primary font-semibold" href="{% url 'admin_management' %}">Add the first one</a>.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+    <!-- Workforce -->
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Workforce</h3>
+      <ul class="divide-y divide-outline-variant/10 text-sm">
+        {% for label, count in staff_by_role %}
+        <li class="flex justify-between py-2"><span>{{ label }}</span><span class="font-semibold">{{ count }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <!-- Admin tools -->
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Admin tools</h3>
+      <div class="grid grid-cols-2 gap-3">
+        <a href="{% url 'admin_management' %}" class="btn btn-primary py-4 rounded-xl flex flex-col items-center gap-1"><span class="material-symbols-outlined">domain</span><span class="text-sm">Hotels, rooms &amp; staff</span></a>
+        <a href="{% url 'admin:index' %}" class="btn btn-secondary py-4 rounded-xl flex flex-col items-center gap-1"><span class="material-symbols-outlined">database</span><span class="text-sm">System admin</span></a>
+        <a href="{% url 'staff_reservations' %}" class="btn btn-outline py-4 rounded-xl flex flex-col items-center gap-1"><span class="material-symbols-outlined">calendar_today</span><span class="text-sm">All reservations</span></a>
+        <a href="{% url 'accountant_export' %}" class="btn btn-outline py-4 rounded-xl flex flex-col items-center gap-1"><span class="material-symbols-outlined">download</span><span class="text-sm">Export invoices</span></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+{% include "frontend/components/_staff_bottom_nav.html" %}
+{% endblock %}
