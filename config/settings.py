@@ -236,7 +236,9 @@ if AWS_STORAGE_BUCKET_NAME:
     # Public URL host for files, e.g. a CloudFront domain. Empty = bucket URL.
     AWS_S3_CUSTOM_DOMAIN = config("AWS_S3_CUSTOM_DOMAIN", default="") or None
     AWS_S3_SIGNATURE_VERSION = "s3v4"
-    AWS_S3_ADDRESSING_STYLE = "virtual"  # region-specific bucket URLs
+    # Virtual-host URLs (bucket.s3.region...) break HTTPS for bucket names
+    # with dots, so those use path-style URLs (s3.region.../bucket/...).
+    AWS_S3_ADDRESSING_STYLE = "path" if "." in AWS_STORAGE_BUCKET_NAME else "virtual"
     AWS_S3_FILE_OVERWRITE = False
     # Public-read files give permanent image URLs; set AWS_QUERYSTRING_AUTH=1
     # for a private bucket with signed, expiring URLs instead.
