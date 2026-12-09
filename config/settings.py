@@ -337,6 +337,13 @@ GOOGLE_OAUTH_REDIRECT_URIS = [
 ]
 ADMIN_SIGNUP_KEY = config("ADMIN_SIGNUP_KEY", default="")
 
+# Shared demo guest account, shown on the sign-in page so visitors can try
+# booking without registering. Create it with `manage.py ensure_demo_guest`.
+# Its email and password cannot be changed from the site.
+DEMO_GUEST_ENABLED = config("DEMO_GUEST_ENABLED", default=True, cast=bool)
+DEMO_GUEST_EMAIL = config("DEMO_GUEST_EMAIL", default="demo.guest@stayhub.test").strip().lower()
+DEMO_GUEST_PASSWORD = config("DEMO_GUEST_PASSWORD", default="StayHubDemo2026")
+
 # How long an unpaid (Pending) booking holds its room before the room
 # becomes bookable again. See apps/reservations/booking/availability.py.
 BOOKING_HOLD_MINUTES = config("BOOKING_HOLD_MINUTES", default=30, cast=int)

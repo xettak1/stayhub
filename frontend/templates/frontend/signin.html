@@ -47,6 +47,25 @@
             <p class="text-sm text-center min-h-5" id="signin-feedback"></p>
         </form>
 
+        {% if demo_guest %}
+        <!-- Shared demo guest account -->
+        <div class="mt-4 rounded-xl border border-outline-variant/40 bg-secondary-container p-4 text-sm" id="demo-guest">
+            <p class="font-semibold text-on-surface flex items-center gap-2"><span class="material-symbols-outlined text-lg">person_check</span>Just looking? Use the demo guest account</p>
+            <p class="mt-1 text-on-surface-variant">Email: <code class="font-mono text-on-surface">{{ demo_guest.email }}</code><br>
+               Password: <code class="font-mono text-on-surface">{{ demo_guest.password }}</code></p>
+            {% if demo_guest.test_payments %}<p class="mt-1 text-xs text-on-surface-variant">Payments run in Paystack test mode, so no real money is charged.</p>{% endif %}
+            <button type="button" class="btn btn-outline w-full h-10 justify-center mt-3" id="demo-fill"
+                    data-email="{{ demo_guest.email }}" data-password="{{ demo_guest.password }}">Fill in demo login</button>
+        </div>
+        <script>
+        document.getElementById('demo-fill').addEventListener('click', function () {
+            document.getElementById('email').value = this.dataset.email;
+            document.getElementById('password').value = this.dataset.password;
+            document.getElementById('signin-btn').focus();
+        });
+        </script>
+        {% endif %}
+
         <!-- Divider -->
         <div class="relative my-6">
             <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-outline-variant/20"></div></div>

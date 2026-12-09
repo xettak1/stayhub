@@ -10,6 +10,7 @@ These tests cover:
   - Guest data scoping via reservations
 """
 import json
+import os
 
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -288,3 +289,41 @@ class GuestModelAPITests(TestCase):
         ids = [g["id"] for g in response.json()]
         self.assertIn(self.guest_a.id, ids)
         self.assertNotIn(self.guest_b.id, ids)
+
+class DemoGuestAccountTests(TestCase):
+    """The shared demo guest can sign in but cannot be taken over."""
+
+    def setUp(self):
+        from django.core.management import call_command
+        from django.conf import settings
+
+        call_command("ensure_demo_guest", stdout=open(os.devnull, "w"))
+        self.email = settings.DEMO_GUEST_EMAIL
+        self.password = settings.DEMO_GUEST_PASSWORD
+
+    def test_signin_page_shows_demo_login_and_it_works(self):
+        page = self.client.get("/signin/").content.decode()
+        self.assertIn(self.email, page)
+        self.assertIn(self.password, page)
+        response = self.client.post("/api/auth/login/", data=json.dumps({"email": self.email, "password": self.password}),
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["redirect_url"], "/home/")
+
+    def test_demo_account_details_and_password_are_locked(self):
+        reset = self.client.post("/password-reset/", {"email": self.email})
+        self.assertContains(reset, "can&#x27;t be changed")
+        self.client.post("/api/auth/login/", data=json.dumps({"email": self.email, "password": self.password}),
+                         content_type="application/json")
+        self.client.post("/profile/", {"full_name": "Hacker", "email": "evil@x.test",
+                                       "country_code": "+233", "staff_phone": "241234567"})
+        guest = Guest.objects.get(guest_email=self.email)
+        self.assertEqual(guest.guest_name, "Demo Guest")
+
+    def test_command_is_idempotent_and_resets_password(self):
+        from django.core.management import call_command
+
+        Guest.objects.filter(guest_email=self.email).update(password="")
+        call_command("ensure_demo_guest", stdout=open(os.devnull, "w"))
+        self.assertEqual(Guest.objects.filter(guest_email=self.email).count(), 1)
+        self.assertTrue(Guest.objects.get(guest_email=self.email).check_password(self.password))

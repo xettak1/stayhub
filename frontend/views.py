@@ -163,9 +163,20 @@ def landing(request):
     return render(request, "frontend/landing.html")
 
 
+def _is_demo_guest_email(email):
+    return bool(settings.DEMO_GUEST_ENABLED and email and email.strip().lower() == settings.DEMO_GUEST_EMAIL)
+
+
 def signin(request):
-    """Customer sign-in page."""
-    return render(request, "frontend/signin.html")
+    """Customer sign-in page (shows the shared demo guest login when enabled)."""
+    demo = None
+    if settings.DEMO_GUEST_ENABLED and Guest.objects.filter(guest_email__iexact=settings.DEMO_GUEST_EMAIL).exists():
+        demo = {
+            "email": settings.DEMO_GUEST_EMAIL,
+            "password": settings.DEMO_GUEST_PASSWORD,
+            "test_payments": settings.PAYSTACK_SECRET_KEY.startswith("sk_test_"),
+        }
+    return render(request, "frontend/signin.html", {"demo_guest": demo})
 
 
 @require_http_methods(["GET", "POST"])
@@ -183,6 +194,8 @@ def password_reset(request):
                 user = Guest.objects.filter(guest_email__iexact=email).first()
         if user is None:
             return render(request, "frontend/password_reset.html", {"error": "No account found with that email.", "email": email})
+        if _is_demo_guest_email(email):
+            return render(request, "frontend/password_reset.html", {"error": "The demo account's password can't be changed.", "email": email})
 
         code = f"{secrets.randbelow(1_000_000):06d}"
         request.session["reset_email"] = email
@@ -332,6 +345,8 @@ def profile(request):
         if guest is not None and Guest.objects.filter(guest_email__iexact=email).exclude(pk=guest.pk).exists():
             return render_profile(profile_error="That email is already in use.")
 
+        if guest is not None and _is_demo_guest_email(guest.guest_email):
+            return render_profile(profile_error="The demo account is shared, so its details can't be changed. Create your own account to edit a profile.")
         if guest is not None:
             # Guest profile: persist changes to the guest table.
             guest.guest_name = full_name
