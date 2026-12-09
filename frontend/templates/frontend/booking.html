@@ -175,11 +175,12 @@
                         <input id="id-number" required class="input" type="text" placeholder="GHA-123456789-0">
                     </div>
                 </div>
+                <p class="text-sm text-error mt-3 min-h-5" id="details-feedback" role="alert"></p>
                 <div class="flex gap-3 mt-4">
                     <button class="btn btn-ghost" onclick="goToStep(2)">
                         <span class="material-symbols-outlined">arrow_back</span> Back
                     </button>
-                    <button class="btn btn-primary flex-1" onclick="goToStep(4)">
+                    <button class="btn btn-primary flex-1" onclick="goToReview()">
                         Review & Pay
                         <span class="material-symbols-outlined">arrow_forward</span>
                     </button>
@@ -380,7 +381,7 @@
                 const timer = setTimeout(() => controller.abort(), 30000);
                 const response = await fetch(verifyUrl, { signal: controller.signal });
                 clearTimeout(timer);
-                const payment = await response.json();
+                const payment = await StayHub.readJSON(response);
                 if (!response.ok) {
                     // 5xx may be a temporary gateway hiccup; 4xx is final.
                     transient = response.status >= 500;
@@ -444,6 +445,40 @@
 
     function getSelectedRoom() {
         return bookingState.rooms.find((room) => room.id === bookingState.selectedRoom) || null;
+    }
+
+    // Check the guest's details before moving on, and point at the first problem.
+    function detailsProblem() {
+        var name = document.getElementById('guest-name').value.trim();
+        var email = document.getElementById('guest-email').value.trim();
+        var phone = document.getElementById('guest-phone').value.replace(/[\s-]/g, '');
+        var nationality = document.getElementById('nationality').value;
+        var idNumber = document.getElementById('id-number').value.trim().toUpperCase();
+        if (!name) return ['guest-name', 'Please enter your full name.'];
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return ['guest-email', 'Please enter a valid email address.'];
+        if (!/^\d{7,12}$/.test(phone)) return ['guest-phone', 'Please enter a valid phone number, e.g. 24 123 4567.'];
+        if (!idNumber) return ['id-number', nationality === 'Ghana' ? 'Please enter your Ghana Card number, e.g. GHA-123456789-0.' : 'Please enter your passport or national ID number.'];
+        if (nationality === 'Ghana' && !/^GHA-\d{9}-\d$/.test(idNumber)) return ['id-number', 'Your Ghana Card number should look like GHA-123456789-0.'];
+        return null;
+    }
+
+    function showDetailsProblem() {
+        ['guest-name', 'guest-email', 'guest-phone', 'id-number'].forEach(function (id) {
+            document.getElementById(id).classList.remove('input-error');
+        });
+        var feedback = document.getElementById('details-feedback');
+        var problem = detailsProblem();
+        feedback.textContent = problem ? problem[1] : '';
+        if (problem) {
+            var field = document.getElementById(problem[0]);
+            field.classList.add('input-error');
+            field.focus();
+        }
+        return problem;
+    }
+
+    function goToReview() {
+        if (!showDetailsProblem()) goToStep(4);
     }
 
     // Step navigation
@@ -607,7 +642,7 @@
             if (checkOutVal) params.set('check_out', checkOutVal);
             const url = '{% url "booking_options" %}' + (params.toString() ? '?' + params.toString() : '');
             const response = await fetch(url);
-            const data = await response.json();
+            const data = await StayHub.readJSON(response);
             if (!response.ok) throw new Error(data.detail || 'Failed to load rooms.');
             bookingState.rooms = data.results || [];
             bookingState.selectedRoom = bookingState.rooms[0]?.id || null;
@@ -635,6 +670,12 @@
             return;
         }
 
+        if (detailsProblem()) {
+            goToStep(3);
+            showDetailsProblem();
+            return;
+        }
+
         const checkInValue = document.getElementById('check-in').value;
         const checkOutValue = document.getElementById('check-out').value;
         if (!checkInValue || !checkOutValue) {
@@ -651,7 +692,7 @@
             guest_name: document.getElementById('guest-name').value,
             guest_email: document.getElementById('guest-email').value,
             guest_phone: document.getElementById('country-code').value + document.getElementById('guest-phone').value.replace(/^0+/, ''),
-            id_number: document.getElementById('id-number').value,
+            id_number: document.getElementById('id-number').value.trim().toUpperCase(),
             nationality: document.getElementById('nationality').value,
             check_in: new Date(checkInValue).toISOString(),
             check_out: new Date(checkOutValue).toISOString(),
@@ -665,7 +706,7 @@
                 body: JSON.stringify(payload),
             });
 
-            const data = await response.json();
+            const data = await StayHub.readJSON(response);
             if (!response.ok) throw new Error(data.detail || 'Booking failed.');
 
             feedback.textContent = 'Opening secure Paystack checkout...';
@@ -675,7 +716,7 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': StayHub.getCookie('csrftoken') },
                 body: JSON.stringify({ invoice_id: data.invoice.id }),
             });
-            const checkout = await checkoutResponse.json();
+            const checkout = await StayHub.readJSON(checkoutResponse);
             if (!checkoutResponse.ok || !checkout.authorization_url) throw new Error(checkout.detail || 'Unable to start Paystack checkout.');
             window.location.href = checkout.authorization_url;
         } catch (error) {
@@ -730,7 +771,7 @@
             fetch('{% url "staff_guest_search" %}?q=' + encodeURIComponent(q), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             }).then(function (r) {
-                return r.json().then(function (d) {
+                return StayHub.readJSON(r).then(function (d) {
                     if (!r.ok) throw new Error(d.detail || 'Search failed.');
                     return d;
                 });

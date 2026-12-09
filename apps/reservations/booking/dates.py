@@ -46,10 +46,10 @@ class Stay:
         """Read and validate a stay from client input; raises BookingError(400)."""
         check_in, check_out = parse_moment(raw_check_in), parse_moment(raw_check_out)
         if check_in is None or check_out is None:
-            raise BookingError("check_in and check_out must be ISO 8601 dates or datetimes.", 400)
+            raise BookingError("Please choose valid check-in and check-out dates.", 400)
         stay = cls(check_in, check_out)
         if check_out <= check_in:
-            raise BookingError("check_out must be after check_in.", 400)
+            raise BookingError("Check-out must be after check-in.", 400)
         if not allow_past and stay.arrival_date < timezone.localdate():
             raise BookingError("Check-in cannot be in the past.", 400)
         return stay

@@ -113,7 +113,7 @@
                     password: document.getElementById('password').value,
                 }),
             });
-            const data = await response.json();
+            const data = await StayHub.readJSON(response);
             if (!response.ok) {
                 throw new Error(data.detail || 'Login failed.');
             }

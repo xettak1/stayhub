@@ -54,6 +54,10 @@ def _phone_value(country_code, local_number):
     return value if re.fullmatch(r"\+[1-9]\d{7,14}", value) else ""
 
 
+# Shown when a request body cannot be read (stale page, broken client).
+BAD_REQUEST_MESSAGE = "We couldn't read that request. Please refresh the page and try again."
+
+
 def _google_redirect_uri(request):
     """Choose the registered callback matching the URL the user opened."""
     request_host = request.get_host().split(":", 1)[0].lower()
@@ -381,7 +385,7 @@ def api_login(request):
     try:
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     identifier = (
         payload.get("username")
@@ -393,7 +397,7 @@ def api_login(request):
     staff_only = bool(payload.get("staff_login"))
 
     if not identifier or not password:
-        return JsonResponse({"detail": "username/email and password are required."}, status=400)
+        return JsonResponse({"detail": "Enter your email and password."}, status=400)
 
     user = None
     if "@" in identifier:
@@ -410,7 +414,7 @@ def api_login(request):
             if not guest.password:
                 return JsonResponse({"detail": "This guest has no password set (they may have booked as a walk-in). Please create an account first."}, status=400)
             if not guest.check_password(password):
-                return JsonResponse({"detail": "Invalid credentials."}, status=400)
+                return JsonResponse({"detail": "Incorrect email or password."}, status=400)
             # Build a GuestUser adapter and log in via Django's session auth.
             from apps.guests.auth import GuestUser
             authenticated_guest = GuestUser(guest)
@@ -419,7 +423,7 @@ def api_login(request):
                 "detail": "Signed in successfully.",
                 "redirect_url": "/home/",
             })
-        return JsonResponse({"detail": "Invalid credentials."}, status=400)
+        return JsonResponse({"detail": "Incorrect email or password."}, status=400)
 
     if staff_only and (user.role or "").lower() == "guest":
         return JsonResponse({"detail": "This account is not a staff account."}, status=403)
@@ -431,7 +435,7 @@ def api_login(request):
             return JsonResponse({"detail": "This account has been disabled. Contact support or an administrator."}, status=403)
         if not user.has_usable_password():
             return JsonResponse({"detail": "This account does not have a usable password (created via social login). Use the social sign-in method or reset your password."}, status=400)
-        return JsonResponse({"detail": "Invalid credentials."}, status=400)
+        return JsonResponse({"detail": "Incorrect email or password."}, status=400)
 
     return _complete_or_challenge_login(request, authenticated_user)
 
@@ -453,7 +457,7 @@ def admin_signup(request):
             if settings.ADMIN_SIGNUP_KEY and signup_key != settings.ADMIN_SIGNUP_KEY:
                 return render(request, "frontend/admin_signup.html", {"error": "The admin signup key is invalid.", "first_admin": first_admin})
             if not settings.ADMIN_SIGNUP_KEY and not settings.DEBUG:
-                return render(request, "frontend/admin_signup.html", {"error": "Admin signup is disabled until ADMIN_SIGNUP_KEY is configured.", "first_admin": first_admin})
+                return render(request, "frontend/admin_signup.html", {"error": "Admin sign-up is turned off. Ask an existing admin to add your account.", "first_admin": first_admin})
         
         full_name = (request.POST.get("full_name") or "").strip()
         email = (request.POST.get("email") or "").strip().lower()
@@ -524,7 +528,7 @@ def api_two_factor_verify(request):
     try:
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
     user_id = request.session.get("pending_login_user_id")
     expires_at = request.session.get("pending_login_expires_at", 0)
     expected_code = request.session.get("pending_login_code", "")
@@ -620,7 +624,7 @@ def api_register(request):
     try:
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     full_name = (payload.get("full_name") or payload.get("name") or "").strip()
     email = (payload.get("email") or "").strip().lower()
@@ -628,7 +632,7 @@ def api_register(request):
     password = (payload.get("password") or "").strip()
 
     if not full_name or not email or not password or not staff_phone:
-        return JsonResponse({"detail": "full_name, email, phone, and password are required."}, status=400)
+        return JsonResponse({"detail": "Enter your full name, email, phone number and a password."}, status=400)
 
     # Guests live in the guest table, staff in the staff table.
     if Guest.objects.filter(guest_email__iexact=email).exists() or Staff.objects.filter(email__iexact=email).exists():
@@ -934,7 +938,7 @@ def reservation_status(request, reservation_id):
     guest_email = (reservation.guest.guest_email or "") if reservation.guest else ""
     if not request.user.is_authenticated:
         if not guest_email or request.GET.get("email", "").lower() != guest_email.lower():
-            return JsonResponse({"detail": "Authentication required."}, status=403)
+            return JsonResponse({"detail": "Please sign in to continue."}, status=403)
     else:
         is_owner = (request.user.email or "").lower() == guest_email.lower()
         can_view = roles.can(request.user, roles.VIEW_RESERVATIONS) and (
@@ -1078,7 +1082,7 @@ def booking_options(request):
         try:
             rooms = rooms.filter(hotel_id=int(hotel_id))
         except (TypeError, ValueError):
-            return JsonResponse({"detail": "hotel must be a number."}, status=400)
+            return JsonResponse({"detail": "Choose a valid hotel."}, status=400)
     rooms = availability.free_rooms(rooms, stay).order_by("hotel__hotel_name", "price_per_night", "room_number")
 
     payload = [
@@ -1110,7 +1114,7 @@ def create_booking(request):
     try:
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
     try:
         result = place_booking(payload, actor=request.user)
     except BookingError as exc:
@@ -1338,7 +1342,7 @@ def admin_room_save(request):
     is_admin, hotel_id = ctx
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     room_id = payload.get("id")
     room = None
@@ -1418,7 +1422,7 @@ def admin_room_delete(request):
     is_admin, hotel_id = ctx
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     room = Room.objects.filter(pk=payload.get("id")).first()
     if room is None:
@@ -1445,7 +1449,7 @@ def admin_staff_save(request):
     is_admin, hotel_id = ctx
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     from apps.accounts.models import Staff
 
@@ -1515,7 +1519,7 @@ def admin_staff_delete(request):
     is_admin, hotel_id = ctx
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     from apps.accounts.models import Staff
 
@@ -1550,7 +1554,7 @@ def admin_hotel_save(request):
         payload = _payload_json(request)
         upload = None
     if payload is None:
-        return JsonResponse({"detail": "Invalid form data."}, status=400)
+        return JsonResponse({"detail": "We couldn't read that form. Please refresh the page and try again."}, status=400)
 
     hotel_id = payload.get("id")
     hotel = None
@@ -1601,7 +1605,7 @@ def admin_hotel_delete(request):
         return JsonResponse({"detail": "Only admins can delete hotels."}, status=403)
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     hotel = Hotel.objects.filter(pk=payload.get("id")).first()
     if hotel is None:
@@ -1640,7 +1644,7 @@ def _front_desk_reservation(request, action):
         return None, JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
-        return None, JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return None, JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
     reservation = Reservation.objects.select_related("guest", "hotel").filter(pk=payload.get("reservation_id")).first()
     if reservation is None:
         return None, JsonResponse({"detail": "Reservation not found."}, status=404)
@@ -1708,7 +1712,7 @@ def staff_housekeeping_update(request):
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     room = Room.objects.select_related("hotel").filter(pk=payload.get("room_id")).first()
     if room is None:
@@ -1718,7 +1722,7 @@ def staff_housekeeping_update(request):
 
     status = (payload.get("status") or "").strip().upper()
     if status not in dict(Room.HousekeepingStatus.choices):
-        return JsonResponse({"detail": "Invalid housekeeping status."}, status=400)
+        return JsonResponse({"detail": "That cleaning status isn't allowed."}, status=400)
     room.housekeeping_status = status
     room.save(update_fields=["housekeeping_status"])
     return JsonResponse({"detail": f"Room {room.room_number} marked {status.replace('_', ' ').title()}."})
@@ -1735,7 +1739,7 @@ def staff_maintenance_update(request):
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     from apps.rooms.models import Maintenance
 
@@ -1747,7 +1751,7 @@ def staff_maintenance_update(request):
 
     status = (payload.get("status") or "").strip().upper()
     if status not in dict(Maintenance.MaintenanceStatus.choices):
-        return JsonResponse({"detail": "Invalid maintenance status."}, status=400)
+        return JsonResponse({"detail": "That repair status isn't allowed."}, status=400)
     if status == Maintenance.MaintenanceStatus.CLOSED and not roles.can(request.user, roles.OVERSEE):
         return JsonResponse({"detail": "Only a manager can sign off (close) a maintenance task."}, status=403)
     task.status = status
@@ -1768,7 +1772,7 @@ def staff_maintenance_report(request):
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
     from apps.rooms.models import Maintenance
 
     room = Room.objects.filter(pk=payload.get("room_id")).first()
@@ -1869,7 +1873,7 @@ def staff_record_payment(request):
         return JsonResponse({"detail": NO_HOTEL_MESSAGE}, status=400)
     payload = _payload_json(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
 
     invoice = (
         Invoice.objects.select_related("reservation", "reservation__guest", "hotel")

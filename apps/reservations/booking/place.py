@@ -13,9 +13,25 @@ from .dates import Stay
 from .errors import BookingError
 from .guests import GuestDetails, resolve_guest
 
-REQUIRED_MESSAGE = (
-    "guest_name, guest_email, phone, nationality, ID number, room_id, check_in, and check_out are required."
+FIELD_LABELS = (
+    ("guest_name", "your full name"),
+    ("guest_email", "your email address"),
+    ("guest_phone", "your phone number"),
+    ("nationality", "your nationality"),
+    ("id_number", "your ID number"),
+    ("room_id", "a room"),
+    ("check_in", "a check-in date"),
+    ("check_out", "a check-out date"),
 )
+
+
+def missing_fields_message(payload):
+    """'Please add your phone number and your ID number.' or None when complete."""
+    missing = [label for key, label in FIELD_LABELS if not str(payload.get(key) or "").strip()]
+    if not missing:
+        return None
+    listed = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " and " + missing[-1]
+    return f"Please add {listed}."
 
 
 @dataclass
@@ -31,15 +47,16 @@ def place_booking(payload, actor=None):
     room_id = payload.get("room_id")
     raw_in = (payload.get("check_in") or "").strip()
     raw_out = (payload.get("check_out") or "").strip()
-    if not (details.complete and room_id and raw_in and raw_out):
-        raise BookingError(REQUIRED_MESSAGE, 400)
+    missing = missing_fields_message(payload)
+    if missing:
+        raise BookingError(missing, 400)
 
     stay = Stay.parse(raw_in, raw_out)
     room = Room.objects.select_related("hotel", "room_type").filter(pk=room_id).first()
     if room is None:
-        raise BookingError("Selected room does not exist.", 404)
+        raise BookingError("That room is no longer available. Please choose another one.", 404)
     if room.status == Room.RoomStatus.MAINTENANCE:
-        raise BookingError("Selected room is under maintenance.")
+        raise BookingError("That room is closed for repairs. Please choose another one.")
     details.validate()
 
     with transaction.atomic():
@@ -52,7 +69,7 @@ def place_booking(payload, actor=None):
             return BookingResult(retry, retry.invoice, created=False)
 
         if not availability.is_free(room, stay):
-            raise BookingError("Selected room is already booked for the chosen dates.")
+            raise BookingError("Sorry, that room was just booked for these dates. Please choose another room or different dates.")
 
         guest = resolve_guest(details, actor)
         reservation = Reservation.objects.create(

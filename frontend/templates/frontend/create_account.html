@@ -189,7 +189,7 @@
                     password: document.getElementById('password').value,
                 }),
             });
-            const data = await response.json();
+            const data = await StayHub.readJSON(response);
             if (!response.ok) throw new Error(data.detail || 'Account creation failed.');
             feedback.textContent = data.detail + ' Redirecting to sign in...';
             feedback.className = 'text-sm text-center min-h-5 text-primary';

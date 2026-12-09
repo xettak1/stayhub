@@ -313,7 +313,7 @@
             body: JSON.stringify(body),
         })
             .then(function (r) {
-                return r.json().catch(function () { return {}; }).then(function (data) {
+                return StayHub.readJSON(r).then(function (data) {
                     if (!r.ok) throw new Error(data.detail || label + ' failed.');
                     return data;
                 });

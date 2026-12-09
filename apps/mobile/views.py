@@ -27,7 +27,7 @@ def _staff_scope(request, duty):
     """Return ((is_global, hotel_id), None) or (None, error_response)."""
     user = request.user
     if not user.is_authenticated:
-        return None, JsonResponse({"detail": "Authentication required."}, status=401)
+        return None, JsonResponse({"detail": "Please sign in to continue."}, status=401)
     if not roles.can(user, duty):
         return None, JsonResponse({"detail": "This is not part of your role's duties."}, status=403)
     if not is_global_user(user) and not user.hotel_id:
@@ -71,7 +71,7 @@ def _scoped_reservation(request, payload, scope):
     is_global, hotel_id = scope
     reservation = Reservation.objects.select_related("guest", "hotel").filter(pk=payload.get("reservation_id")).first()
     if reservation is None:
-        return None, JsonResponse({"detail": "Invalid reservation."}, status=404)
+        return None, JsonResponse({"detail": "Reservation not found."}, status=404)
     if not is_global and reservation.hotel_id != hotel_id:
         return None, JsonResponse({"detail": "You can only manage reservations at your hotel."}, status=403)
     return reservation, None
@@ -85,7 +85,7 @@ def mobile_checkin(request):
         return error
     payload = _json_body(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON."}, status=400)
+        return JsonResponse({"detail": "We couldn't read that request. Please try again."}, status=400)
     reservation, error = _scoped_reservation(request, payload, scope)
     if error:
         return error
@@ -95,7 +95,7 @@ def mobile_checkin(request):
         if room_id and not reservation.room_reservations.filter(room_id=room_id).exists():
             room = Room.objects.filter(pk=room_id, hotel_id=reservation.hotel_id).first()
             if room is None:
-                return JsonResponse({"detail": "Invalid room for this reservation's hotel."}, status=404)
+                return JsonResponse({"detail": "That room belongs to a different hotel."}, status=404)
             lifecycle.assign_room(reservation, room)
         rooms = lifecycle.check_in(reservation)
     except BookingError as exc:
@@ -115,7 +115,7 @@ def mobile_checkout(request):
         return error
     payload = _json_body(request)
     if payload is None:
-        return JsonResponse({"detail": "Invalid JSON."}, status=400)
+        return JsonResponse({"detail": "We couldn't read that request. Please try again."}, status=400)
     reservation, error = _scoped_reservation(request, payload, scope)
     if error:
         return error
@@ -142,7 +142,7 @@ def mobile_housekeeping_update(request):
 
     status = (request.POST.get("status") or "").strip().upper()
     if status not in Room.HousekeepingStatus.values:
-        return JsonResponse({"detail": "Invalid status."}, status=400)
+        return JsonResponse({"detail": "That status isn't allowed."}, status=400)
 
     room.housekeeping_status = status
     room.save(update_fields=["housekeeping_status"])

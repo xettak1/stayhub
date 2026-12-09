@@ -8,7 +8,6 @@ from urllib.parse import quote
 import requests
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -92,7 +91,7 @@ def _initialize_paystack_transaction(invoice, request, callback_url_name="bookin
 def verify_paystack_payment(request, reference):
     """Verify a Paystack payment by reference."""
     if not settings.PAYSTACK_SECRET_KEY:
-        return JsonResponse({"detail": "Paystack is not configured."}, status=503)
+        return JsonResponse({"detail": "Online payment isn't available right now. Please try again later."}, status=503)
     
     try:
         response = requests.get(
@@ -103,11 +102,12 @@ def verify_paystack_payment(request, reference):
             timeout=20,
         )
         if not response.ok:
-            return JsonResponse({"detail": f"Paystack API returned {response.status_code}"}, status=502)
+            logger.warning("Paystack verify returned %s for %s", response.status_code, reference)
+            return JsonResponse({"detail": "We couldn't confirm the payment with Paystack yet. Please refresh this page in a moment."}, status=502)
         
         data = response.json()
         if not data.get("status"):
-            return JsonResponse({"detail": data.get("message") or "Verification failed"}, status=400)
+            return JsonResponse({"detail": "Paystack couldn't confirm this payment. If you were charged, contact the hotel with your reference."}, status=400)
         
         payment_data = data.get("data", {})
         status = payment_data.get("status")
@@ -146,7 +146,7 @@ def verify_paystack_payment(request, reference):
                     room_conflict = outcome.conflict
 
         if status == "success" and not payment_recorded:
-            return JsonResponse({"detail": "Payment could not be matched to an invoice."}, status=400)
+            return JsonResponse({"detail": "We couldn't match this payment to a booking. Please contact the hotel with your payment reference."}, status=400)
         
         return JsonResponse({
             "detail": "Payment verified.",
@@ -159,7 +159,8 @@ def verify_paystack_payment(request, reference):
             "room_conflict": room_conflict,
         })
     except requests.RequestException as exc:
-        return JsonResponse({"detail": f"Unable to verify payment: {exc}"}, status=503)
+        logger.warning("Paystack verify failed for %s: %s", reference, exc)
+        return JsonResponse({"detail": "We couldn't reach Paystack to confirm the payment. Please refresh this page in a moment."}, status=503)
 
 
 @require_http_methods(["POST"])
@@ -167,11 +168,11 @@ def create_paystack_checkout(request):
 	try:
 		payload = json.loads(request.body.decode("utf-8")) if request.body else {}
 	except json.JSONDecodeError:
-		return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+		return JsonResponse({"detail": "We couldn't read that request. Please refresh the page and try again."}, status=400)
 
 	invoice_id = payload.get("invoice_id")
 	if not invoice_id:
-		return JsonResponse({"detail": "invoice_id is required."}, status=400)
+		return JsonResponse({"detail": "We couldn't find the invoice for this booking. Please go back and try again."}, status=400)
 
 	# Walk-in bookings pay by mobile money only — the staff member collects
 	# the client's number and provider, then the client confirms the charge.
@@ -193,7 +194,9 @@ def create_paystack_checkout(request):
 			}, status=400)
 		mobile_money = {"phone": phone, "provider": provider}
 
-	invoice = get_object_or_404(Invoice.objects.select_related("reservation", "reservation__guest"), pk=invoice_id)
+	invoice = Invoice.objects.select_related("reservation", "reservation__guest").filter(pk=invoice_id).first()
+	if invoice is None:
+		return JsonResponse({"detail": "We couldn't find the invoice for this booking. Please go back and try again."}, status=404)
 	blocker = booking_payments.checkout_blocker(invoice)
 	if blocker:
 		return JsonResponse({"detail": blocker}, status=409)

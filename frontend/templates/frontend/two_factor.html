@@ -21,7 +21,7 @@ document.getElementById('verify-form').addEventListener('submit', async (event) 
   event.preventDefault();
   const feedback = document.getElementById('feedback');
   const response = await fetch('{% url "api_two_factor_verify" %}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()}, body: JSON.stringify({code: document.getElementById('code').value})});
-  const data = await response.json();
+  const data = await StayHub.readJSON(response);
   if (!response.ok) { feedback.textContent = data.detail || 'Could not verify that code.'; return; }
   window.location.assign(data.redirect_url);
 });

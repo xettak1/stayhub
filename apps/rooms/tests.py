@@ -399,3 +399,34 @@ class BookingPackageUnitTests(RoomTestBase):
             booking_payments.record_desk_payment(invoice, Decimal("150"), Payment.PaymentMethod.CASH)
         with self.assertRaisesMessage(BookingError, "valid payment method"):
             booking_payments.record_desk_payment(invoice, Decimal("50"), "Barter")
+
+
+class FriendlyBookingMessageTests(TestCase):
+    """Guests see plain-English messages, never field names."""
+
+    def test_missing_fields_are_named_in_words(self):
+        from apps.reservations.booking.place import missing_fields_message
+
+        payload = {"guest_name": "Ama", "guest_email": "ama@x.test", "nationality": "Ghana",
+                   "room_id": 1, "check_in": "2027-01-01", "check_out": "2027-01-03"}
+        self.assertEqual(missing_fields_message(payload), "Please add your phone number and your ID number.")
+        payload.update(guest_phone="+233241234567", id_number="GHA-123456789-0")
+        self.assertIsNone(missing_fields_message(payload))
+
+    def test_booking_api_returns_the_friendly_message(self):
+        import json as _json
+        from django.test import Client
+
+        response = Client().post("/api/booking/create/", data=_json.dumps({"guest_name": "Ama"}),
+                                 content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        detail = response.json()["detail"]
+        self.assertTrue(detail.startswith("Please add your email address"), detail)
+        self.assertNotIn("_", detail)
+
+    def test_unreadable_request_gets_a_plain_message(self):
+        from django.test import Client
+
+        response = Client().post("/api/booking/create/", data="not json", content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("JSON", response.json()["detail"])

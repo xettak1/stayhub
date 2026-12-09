@@ -437,7 +437,7 @@
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrfToken },
                 body: JSON.stringify(payload || {}),
             }).then(function (response) {
-                return response.json().then(function (data) {
+                return StayHub.readJSON(response).then(function (data) {
                     if (!response.ok) throw new Error(data.detail || 'Something went wrong.');
                     return data;
                 });
@@ -685,7 +685,7 @@
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrfToken },
                 body: formData,
             }).then(function (response) {
-                return response.json().then(function (data) {
+                return StayHub.readJSON(response).then(function (data) {
                     if (!response.ok) throw new Error(data.detail || 'Something went wrong.');
                     return data;
                 });

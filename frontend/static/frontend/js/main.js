@@ -215,8 +215,7 @@
         Toast.error('Network error. Please check your connection and try again.');
         throw error;
       }
-      var data = {};
-      try { data = await response.json(); } catch (ignore) {}
+      var data = await readJSON(response);
       if (!response.ok) {
         var message = data.detail || data.error || 'Something went wrong. Please try again.';
         Toast.error(message);
@@ -227,6 +226,42 @@
       return data;
     }
   };
+
+  // ===================== FRIENDLY SERVER RESPONSES =====================
+  // Pages read every server reply through readJSON, so a guest never sees a
+  // raw parser error ("Unexpected token '<'") when the server answers with an
+  // error page instead of JSON, and fetch() failures read as plain English.
+  function messageForStatus(status) {
+    if (status === 401) return 'Please sign in to continue.';
+    if (status === 403) return 'Your session has expired or you don't have access. Please refresh the page and try again.';
+    if (status === 404) return 'We couldn't find that. Please refresh the page and try again.';
+    if (status === 413) return 'That file is too large. Please choose a smaller one.';
+    if (status === 429) return 'Too many attempts. Please wait a moment and try again.';
+    if (status >= 500) return 'Something went wrong on our side. Please try again in a moment.';
+    return 'Something went wrong. Please try again.';
+  }
+
+  function readJSON(response) {
+    return response.text().then(function (text) {
+      var data = null;
+      try { data = text ? JSON.parse(text) : {}; } catch (ignore) { data = null; }
+      if (data === null || typeof data !== 'object') data = {};
+      if (!response.ok && (typeof data.detail !== 'string' || !data.detail)) {
+        data.detail = typeof data.error === 'string' && data.error ? data.error : messageForStatus(response.status);
+      }
+      return data;
+    });
+  }
+
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  if (nativeFetch) {
+    window.fetch = function () {
+      return nativeFetch.apply(null, arguments).catch(function (error) {
+        if (error && error.name === 'AbortError') throw error;
+        throw new Error('We couldn't reach StayHub. Check your internet connection and try again.');
+      });
+    };
+  }
 
   // ===================== COOKIE HELPER =====================
   // Single source of truth for reading cookies (used for CSRF tokens).
@@ -323,6 +358,7 @@
     DarkMode: DarkMode,
     Dropdown: Dropdown,
     Api: Api,
+    readJSON: readJSON,
     getCookie: getCookie
   };
 

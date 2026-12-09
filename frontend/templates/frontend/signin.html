@@ -133,7 +133,7 @@
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': StayHub.getCookie('csrftoken') },
                 body: JSON.stringify({ email, password }),
             });
-            const data = await response.json();
+            const data = await StayHub.readJSON(response);
             if (!response.ok) throw new Error(data.detail || 'Sign in failed. Check your credentials.');
             feedback.textContent = data.detail || 'Sign in successful!';
             feedback.className = 'text-sm text-center min-h-5 text-primary';
