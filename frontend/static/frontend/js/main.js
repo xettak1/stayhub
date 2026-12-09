@@ -233,8 +233,8 @@
   // error page instead of JSON, and fetch() failures read as plain English.
   function messageForStatus(status) {
     if (status === 401) return 'Please sign in to continue.';
-    if (status === 403) return 'Your session has expired or you don't have access. Please refresh the page and try again.';
-    if (status === 404) return 'We couldn't find that. Please refresh the page and try again.';
+    if (status === 403) return 'Your session has expired or you don\'t have access. Please refresh the page and try again.';
+    if (status === 404) return 'We couldn\'t find that. Please refresh the page and try again.';
     if (status === 413) return 'That file is too large. Please choose a smaller one.';
     if (status === 429) return 'Too many attempts. Please wait a moment and try again.';
     if (status >= 500) return 'Something went wrong on our side. Please try again in a moment.';
@@ -258,7 +258,7 @@
     window.fetch = function () {
       return nativeFetch.apply(null, arguments).catch(function (error) {
         if (error && error.name === 'AbortError') throw error;
-        throw new Error('We couldn't reach StayHub. Check your internet connection and try again.');
+        throw new Error('We couldn\'t reach StayHub. Check your internet connection and try again.');
       });
     };
   }
