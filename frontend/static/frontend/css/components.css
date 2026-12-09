@@ -187,6 +187,9 @@
   transition: all var(--transition-base);
   outline: none;
 }
+/* Inputs with a leading icon: keep room for it (.input padding would win over pl-*). */
+.input.pl-10 { padding-left: 2.75rem; }
+
 .input:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px rgba(0, 40, 142, 0.1);
