@@ -166,15 +166,22 @@ Open **http://localhost:8000/** — you'll be redirected through the splash → 
 
 #### Sample staff accounts (`create_sample_accounts`)
 
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | `admin@stayhub.com` | `admin123456` |
-| Manager | `manager@stayhub.com` | `manager123` |
-| Receptionist | `reception@stayhub.com` | `reception123` |
-| Accountant | `accountant@stayhub.com` | `accountant123` |
-| Housekeeping | `housekeeping@stayhub.com` | `housekeeping123` |
+Each hotel gets one account per role. Emails are `<role><hotel>@stayhub.com`, signed in at `/staff-login/`.
+
+| Role | Email pattern | Password |
+|------|---------------|----------|
+| Admin (all hotels) | `admin@stayhub.com` | `admin123456` |
+| Manager | `manager<hotel>@stayhub.com` | `manager123` |
+| Receptionist | `receptionist<hotel>@stayhub.com` | `reception123` |
+| Accountant | `accountant<hotel>@stayhub.com` | `accountant123` |
+| Housekeeping | `housekeeping<hotel>@stayhub.com` | `housekeeping123` |
+| Labourer | `labourer<hotel>@stayhub.com` | `labourer123` |
+
+`<hotel>` is one of: `lapalm` (La Palm Royal Beach), `kempinski` (Kempinski Gold Coast City), `senchi` (Royal Senchi), `busua` (Busua Beach), `movenpick` (Mövenpick Ambassador), `capecoast` (Cape Coast Castle Hotel). Example: `receptionistkempinski@stayhub.com` / `reception123`.
 
 > Change these passwords before any non-local deployment.
+
+Room photos: `python manage.py assign_room_images` gives every room a sample photo that suits its room type (add `--overwrite` to redo rooms that already have one).
 
 ---
 
