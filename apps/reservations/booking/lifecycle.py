@@ -35,7 +35,7 @@ def assign_room(reservation, room):
             f"(this one is {reservation.get_status_display()})."
         )
     with transaction.atomic():
-        room = Room.objects.select_for_update().get(pk=room.pk)
+        room = Room.objects.select_for_update(of=("self",)).get(pk=room.pk)
         if room.status == Room.RoomStatus.MAINTENANCE:
             raise BookingError(f"Room {room.room_number} is under maintenance.")
         if RoomReservation.objects.filter(resv=reservation, room=room).exists():
@@ -59,7 +59,7 @@ def check_in(reservation):
         raise BookingError(f"Check-in opens on {arrival:%b %d, %Y}.")
 
     with transaction.atomic():
-        rooms = list(Room.objects.select_for_update().filter(room_reservations__resv=reservation).order_by("room_number"))
+        rooms = list(Room.objects.select_for_update(of=("self",)).filter(room_reservations__resv=reservation).order_by("room_number"))
         if not rooms:
             raise BookingError("No room is assigned to this reservation.")
         for room in rooms:
@@ -97,7 +97,7 @@ def check_out(reservation):
         )
 
     with transaction.atomic():
-        rooms = list(Room.objects.select_for_update().filter(room_reservations__resv=reservation))
+        rooms = list(Room.objects.select_for_update(of=("self",)).filter(room_reservations__resv=reservation))
         reservation.status = S.CHECKED_OUT
         reservation.actual_check_out = timezone.now()
         reservation.save(update_fields=["status", "actual_check_out"])

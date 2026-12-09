@@ -76,7 +76,7 @@ def apply_payment(invoice_id, amount, method, reference=None, provider_response=
     amount = Decimal(amount)
     with transaction.atomic():
         # Locking the invoice serialises the webhook and the browser callback.
-        invoice = Invoice.objects.select_for_update().select_related("reservation").filter(pk=invoice_id).first()
+        invoice = Invoice.objects.select_for_update(of=("self",)).select_related("reservation").filter(pk=invoice_id).first()
         if invoice is None:
             return None
         fields = {

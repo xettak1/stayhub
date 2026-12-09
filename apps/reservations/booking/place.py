@@ -62,7 +62,7 @@ def place_booking(payload, actor=None):
     with transaction.atomic():
         # Lock the room so two people booking it at the same moment are
         # served one after the other, and the second sees the first's hold.
-        room = Room.objects.select_for_update().select_related("hotel", "room_type").get(pk=room.pk)
+        room = Room.objects.select_for_update(of=("self",)).select_related("hotel", "room_type").get(pk=room.pk)
 
         retry = _own_unpaid_booking(details.email, room, stay)
         if retry is not None and availability.is_free(room, stay, exclude=retry):
