@@ -197,7 +197,10 @@ class EarlyDepartureTests(StayBase):
 
         later = Stay(day(2), day(3))
         self.assertFalse(availability.is_free(self.r101, later))
-        changes.approve_early_departure(changes.request_early_departure(self.resv, timezone.localdate() + timedelta(days=1)))
+        request_obj = changes.request_early_departure(self.resv, timezone.localdate() + timedelta(days=1))
+        changes.approve_early_departure(request_obj)
+        self.assertFalse(availability.is_free(self.r101, later))  # held until 09:00 in case they change their mind
+        EarlyDeparture.objects.filter(pk=request_obj.pk).update(retake_until=timezone.now() - timedelta(minutes=1))
         self.assertTrue(availability.is_free(self.r101, later))
 
 
@@ -341,16 +344,14 @@ class GuestPagesTests(StayBase):
     def test_guest_cancels_unpaid_booking_and_the_desk_is_told(self):
         desk, manager, accountant = self.staff("receptionist"), self.staff("manager"), self.staff("accountant")
         pending = self.book(self.r101, day(3), day(5), S.PENDING, paid=False)
-        paid = self.book(self.r102, day(3), day(5), S.CONFIRMED)
+        started = self.book(self.r102, day(-1), day(2), S.CHECKED_IN)
         client = self.guest_client()
         self.assertContains(client.get(reverse("reservation_detail", args=[pending.pk])), 'id="btn-guest-cancel"')
-        self.assertNotContains(client.get(reverse("reservation_detail", args=[paid.pk])), 'id="btn-guest-cancel"')
+        self.assertNotContains(client.get(reverse("reservation_detail", args=[started.pk])), 'id="btn-guest-cancel"')
 
         cancel = lambda r: client.post(reverse("api_guest_cancel_booking"), data=json.dumps({"reservation_id": r.pk}),
                                        content_type="application/json")
-        self.assertEqual(cancel(paid).status_code, 409)
-        paid.refresh_from_db()
-        self.assertEqual(paid.status, S.CONFIRMED)  # paid bookings go through the desk
+        self.assertEqual(cancel(started).status_code, 409)  # a stay under way can't be cancelled
 
         response = cancel(pending)
         self.assertEqual(response.status_code, 200, response.content)

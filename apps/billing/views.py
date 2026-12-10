@@ -300,6 +300,11 @@ def paystack_webhook(request):
 
 	event = payload.get("event")
 	data = payload.get("data", {})
+	if event in ("refund.processed", "refund.failed", "refund.pending", "refund.processing") and isinstance(data, dict):
+		from . import refunds
+
+		refunds.refund_event(event, data)
+		return HttpResponse(status=200)
 	reference = data.get("reference")
 	if event != "charge.success" or not reference:
 		return HttpResponse(status=200)

@@ -46,7 +46,7 @@
   {% elif tab == 'departures' %}
   <section class="card p-5 mb-6">
     <h3 class="font-headline-md text-headline-md text-primary font-bold mb-1">Waiting for a decision</h3>
-    <p class="text-xs text-on-surface-variant mb-3">Approving shortens the stay, takes the unused nights off the bill and charges the early-departure fee ({{ fee_nights }} night{{ fee_nights|pluralize }} at the room rate + VAT) unless you waive it. Any overpayment shows as a refund for accounts.</p>
+    <p class="text-xs text-on-surface-variant mb-3">Approving shortens the stay, takes the unused nights off the bill and charges the early-departure fee ({{ fee_nights }} night{{ fee_nights|pluralize }} at the room rate + VAT) unless you waive it. Overpayments made online go straight back through Paystack; anything else shows as a refund for accounts. The room stays held until 09:00 on the new departure day in case the guest changes their mind.</p>
     {% for d in departures_pending %}
     <div class="rounded-xl border border-outline-variant/30 p-4 mb-3" data-departure="{{ d.pk }}">
       <div class="flex flex-wrap justify-between gap-2">
@@ -70,7 +70,19 @@
   <section class="card p-5">
     <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Decided</h3>
     {% for d in departures_done %}
-    <p class="text-sm py-1">{{ d.resv.guest.guest_name }} · leave {{ d.new_departure|date:"j M" }} · <strong>{{ d.get_status_display }}</strong>{% if d.status == 'approved' %} · fee {% if d.fee_waived %}waived{% else %}GH₵{{ d.fee_charged|floatformat:2 }}{% endif %}{% endif %}{% if d.handled_by %} · by {{ d.handled_by.staff_name }}{% endif %}</p>
+    {% if d.status == 'retaken' %}
+    <div class="py-2 border-b border-outline-variant/15" data-departure="{{ d.pk }}">
+      <p class="text-sm">{{ d.resv.guest.guest_name }} · <strong>stayed on after all</strong> until {{ d.retake_departure|date:"j M" }} (+GH₵{{ d.retake_charge|floatformat:2|intcomma }}){% if d.retake_reason %} · “{{ d.retake_reason }}”{% endif %} · fee {% if d.fee_waived %}waived{% elif d.fee_charged %}GH₵{{ d.fee_charged|floatformat:2 }}{% else %}none{% endif %}</p>
+      {% if d.fee_charged and not d.fee_waived %}
+      <div class="flex flex-wrap items-center gap-2 mt-2">
+        <input class="input input-sm flex-1 min-w-[12rem]" maxlength="200" placeholder="Note to the guest (optional)" data-note>
+        <button class="btn btn-outline btn-sm" data-waive-retake>Waive the GH₵{{ d.fee_charged|floatformat:2|intcomma }} fee</button>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="text-sm py-1">{{ d.resv.guest.guest_name }} · leave {{ d.new_departure|date:"j M" }} · <strong>{{ d.get_status_display }}</strong>{% if d.status == 'approved' %} · fee {% if d.fee_waived %}waived{% else %}GH₵{{ d.fee_charged|floatformat:2 }}{% endif %}{% if d.retake_until and d.retake_until > now %} · <span class="text-on-surface-variant">room held until {{ d.retake_until|date:"H:i, j M" }}</span>{% endif %}{% endif %}{% if d.handled_by %} · by {{ d.handled_by.staff_name }}{% endif %}</p>
+    {% endif %}
     {% empty %}<p class="text-sm text-on-surface-variant">Nothing yet.</p>{% endfor %}
   </section>
 
@@ -134,6 +146,15 @@
         status: btn.getAttribute('data-respond'),
         response: card.querySelector('[data-reply]').value,
         send_to_maintenance: !!(card.querySelector('[data-maintenance]') || {}).checked
+      }).then(done).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
+    });
+  });
+  document.querySelectorAll('[data-waive-retake]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('[data-departure]');
+      btn.disabled = true;
+      StaffAction.post('{% url "staff_departure_decide" %}', {
+        id: card.getAttribute('data-departure'), decision: 'waive_retake_fee', note: card.querySelector('[data-note]').value
       }).then(done).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
     });
   });

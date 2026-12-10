@@ -12,6 +12,10 @@ A reservation holds its rooms while it is:
     was made) or already partly/fully paid.
 An abandoned, unpaid booking stops holding the room once its hold lapses.
 
+A guest who left early keeps their room until EARLY_DEPARTURE_RETAKE_UNTIL
+(09:00) on the new departure day, in case they change their mind
+(booking.changes.retake): until then the nights they gave back are held too.
+
 Two stays clash when they overlap; back-to-back stays (one leaves the day the
 next arrives) do not. A checked-in guest who has overstayed clashes with any
 stay starting today, but not with later ones.
@@ -24,7 +28,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.billing.models import Invoice
-from apps.reservations.models import Reservation, RoomReservation
+from apps.reservations.models import EarlyDeparture, Reservation, RoomReservation
 from apps.rooms.models import Room
 
 S = Reservation.ReservationStatus
@@ -67,9 +71,17 @@ def clashes_with(stay, field=""):
 def taken_room_ids(stay, exclude=None):
     """IDs of rooms another reservation holds during ``stay``."""
     links = RoomReservation.objects.filter(holds_room("resv__") & clashes_with(stay, "resv__"))
+    held = EarlyDeparture.objects.filter(
+        status=EarlyDeparture.Status.APPROVED, retake_until__gt=timezone.now(), resv__status=S.CHECKED_IN,
+        original_check_out__gt=stay.check_in, resv__check_out__lt=stay.check_out,
+    )
     if exclude is not None:
-        links = links.exclude(resv_id=getattr(exclude, "pk", exclude))
-    return set(links.values_list("room_id", flat=True))
+        exclude_id = getattr(exclude, "pk", exclude)
+        links = links.exclude(resv_id=exclude_id)
+        held = held.exclude(resv_id=exclude_id)
+    taken = set(links.values_list("room_id", flat=True))
+    taken |= set(RoomReservation.objects.filter(resv_id__in=held.values("resv_id")).values_list("room_id", flat=True))
+    return taken
 
 
 def free_rooms(rooms, stay=None, exclude=None):
