@@ -204,7 +204,7 @@
       invoice_id: invoiceId, amount: amount.value, method: document.getElementById('payment-method').value
     }).then(function (d) {
       StayHub.Toast.success(d.detail);
-      setTimeout(function () { window.location.reload(); }, 600);
+      setTimeout(function () { StayHub.refresh(); }, 600);
     }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
   });
 

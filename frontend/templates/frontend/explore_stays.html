@@ -1,5 +1,5 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load static images %}
 {% block title %}StayHub | Discover Ghanaian Luxury Stays{% endblock %}
 {% block body_class %}bg-surface text-on-surface font-body-md overflow-x-hidden pb-16{% endblock %}
 {% block content %}
@@ -48,7 +48,7 @@
         {% for hotel in hotels %}
         <div class="card group" data-stay-card data-category="{{ hotel.category }}" data-price="{{ hotel.price_from|default:0|floatformat:0 }}" data-rating="{{ hotel.rating|default:0|floatformat:1 }}">
             <a href="{% url 'hotel_details' %}?hotel={{ hotel.id }}" class="block relative h-72 w-full overflow-hidden" tabindex="-1" aria-hidden="true">
-                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{{ hotel.image }}" alt="" {% if forloop.counter > 3 %}loading="lazy"{% endif %} decoding="async">
+                <img class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" src="{{ hotel.image }}"{% with ss=hotel.image|srcset %}{% if ss %} srcset="{{ ss }}" sizes="(min-width: 768px) 50vw, 100vw"{% endif %}{% endwith %} alt="" {% if forloop.counter > 3 %}loading="lazy"{% endif %} decoding="async">
                 <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
                 {% if hotel.rating %}
                 <div class="card-glass absolute top-4 right-4 px-3 py-1.5 rounded-full flex items-center gap-1.5 border border-white/30">

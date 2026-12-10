@@ -298,7 +298,7 @@
       return StayHub.readJSON(r).then(function (d) { if (!r.ok) throw new Error(d.detail || 'That did not work.'); return d; });
     });
   }
-  function done(d) { StayHub.Toast.success(d.detail); setTimeout(function () { location.reload(); }, 900); }
+  function done(d) { StayHub.Toast.success(d.detail); setTimeout(function () { StayHub.refresh(); }, 900); }
   function fail(btn) { return function (e) { StayHub.Toast.error(e.message); if (btn) btn.disabled = false; }; }
 
   document.querySelectorAll('[data-order]').forEach(function (btn) {

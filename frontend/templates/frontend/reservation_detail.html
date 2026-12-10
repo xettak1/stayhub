@@ -376,7 +376,7 @@
             })
             .then(function (data) {
                 if (window.StayHub) StayHub.Toast.success(data.detail);
-                window.setTimeout(function () { window.location.reload(); }, 800);
+                window.setTimeout(function () { StayHub.refresh(); }, 800);
             })
             .catch(function (err) {
                 // Show the server's reason (e.g. "Room 201 is not ready yet") instead of failing silently.
@@ -440,7 +440,7 @@
             }
             feedback.textContent = data.detail;
             feedback.className = 'text-xs mt-2 text-success';
-            window.setTimeout(function() { window.location.reload(); }, 600);
+            window.setTimeout(function() { StayHub.refresh(); }, 600);
         };
         xhr.send(JSON.stringify({ reservation_id: reservationId, room_id: roomId }));
     }
@@ -474,7 +474,7 @@
       return StayHub.readJSON(r).then(function (d) { if (!r.ok) throw new Error(d.detail || 'Could not cancel.'); return d; });
     }).then(function (d) {
       StayHub.Toast.success(d.detail);
-      setTimeout(function () { location.reload(); }, 900);
+      setTimeout(function () { StayHub.refresh(); }, 900);
     }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
   });
 })();

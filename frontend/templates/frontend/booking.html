@@ -1,5 +1,5 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load static images %}
 {% block title %}StayHub | Book Your Luxury Stay{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-16{% endblock %}
 {% block content %}
@@ -25,20 +25,24 @@
 <main class="pt-24 pb-8 px-margin-mobile max-w-screen-xl mx-auto">
     <!-- Progress Steps -->
     <div class="steps mb-8 max-w-2xl mx-auto">
-        <div class="step active" id="step-dates">
+        <div class="step active" id="step-hotel">
             <div class="step-number">1</div>
+            <span class="step-label">Hotel</span>
+        </div>
+        <div class="step" id="step-dates">
+            <div class="step-number">2</div>
             <span class="step-label">Dates</span>
         </div>
         <div class="step" id="step-room">
-            <div class="step-number">2</div>
+            <div class="step-number">3</div>
             <span class="step-label">Room</span>
         </div>
         <div class="step" id="step-details">
-            <div class="step-number">3</div>
+            <div class="step-number">4</div>
             <span class="step-label">Details</span>
         </div>
         <div class="step" id="step-pay">
-            <div class="step-number">4</div>
+            <div class="step-number">5</div>
             <span class="step-label">Pay</span>
         </div>
     </div>
@@ -59,15 +63,45 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Left Column - Booking Form -->
         <div class="lg:col-span-8 space-y-6">
-            <!-- Step 1: Date Selection -->
-            <section class="card card-body" id="section-dates">
+            <!-- Step 1: Hotel -->
+            <section class="card card-body" id="section-hotel">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-primary">apartment</span>
+                    </div>
+                    <div>
+                        <h2 class="font-headline-md text-headline-md text-on-surface font-bold">Choose a Hotel</h2>
+                        <p class="text-sm text-on-surface-variant">Where would you like to stay?</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="hotel-grid">
+                    {% for h in hotels %}
+                    <button type="button" data-hotel-id="{{ h.id }}" class="hotel-option text-left rounded-xl border-2 border-outline-variant overflow-hidden bg-surface-container-lowest transition-colors duration-200 hover:border-primary/50 focus-visible:border-primary">
+                        <div class="aspect-[16/9] relative bg-surface-container">
+                            {% if h.image %}<img src="{{ h.image }}"{% with ss=h.image|srcset %}{% if ss %} srcset="{{ ss }}" sizes="(min-width: 640px) 33vw, 100vw"{% endif %}{% endwith %} alt="" loading="{% if forloop.counter > 2 %}lazy{% else %}eager{% endif %}" decoding="async" class="absolute inset-0 w-full h-full object-cover">{% endif %}
+                            <span data-hotel-check class="hidden absolute top-3 right-3 bg-primary text-white p-1.5 rounded-full"><span class="material-symbols-outlined" style="font-size:16px">check_circle</span></span>
+                        </div>
+                        <div class="p-4">
+                            <p class="font-bold text-on-surface">{{ h.name }}</p>
+                            <p class="text-xs text-on-surface-variant line-clamp-1">{{ h.address }}</p>
+                            <p class="text-sm mt-1">{% if h.price_from %}From <strong class="text-primary">GH₵{{ h.price_from|floatformat:0 }}</strong>/night{% else %}<span class="text-on-surface-variant">No rooms listed yet</span>{% endif %}{% if h.rating %} · ★ {{ h.rating }}{% endif %}</p>
+                        </div>
+                    </button>
+                    {% empty %}
+                    <p class="text-sm text-on-surface-variant">No hotels are open for booking yet.</p>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <!-- Step 2: Date Selection -->
+            <section class="card card-body hidden" id="section-dates">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
                         <span class="material-symbols-outlined text-primary">calendar_month</span>
                     </div>
                     <div>
                         <h2 class="font-headline-md text-headline-md text-on-surface font-bold">Select Your Dates</h2>
-                        <p class="text-sm text-on-surface-variant">Choose your check-in and check-out dates</p>
+                        <p class="text-sm text-on-surface-variant">At <strong id="dates-hotel-name" class="text-on-surface">your hotel</strong>{% if hotels|length > 1 %} · <button type="button" class="text-primary font-semibold" onclick="goToStep(1)">Change</button>{% endif %}</p>
                     </div>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -75,14 +109,14 @@
                         <label class="label">Check-in Date</label>
                         <div class="relative">
                             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline">calendar_today</span>
-                            <input id="check-in" class="input pl-10 date-picker-custom" type="date">
+                            <input id="check-in" class="input pl-10 date-picker-custom" type="date" min="{% now 'Y-m-d' %}">
                         </div>
                     </div>
                     <div>
                         <label class="label">Check-out Date</label>
                         <div class="relative">
                             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline">calendar_month</span>
-                            <input id="check-out" class="input pl-10 date-picker-custom" type="date">
+                            <input id="check-out" class="input pl-10 date-picker-custom" type="date" min="{% now 'Y-m-d' %}">
                         </div>
                     </div>
                 </div>
@@ -101,13 +135,19 @@
                         </button>
                     </div>
                 </div>
-                <button class="btn btn-primary w-full mt-4" onclick="goToStep(2)">
-                    <span>Continue to Room Selection</span>
+                <p class="text-sm text-error mt-3 min-h-5" id="dates-feedback" role="alert"></p>
+                <div class="flex gap-3 mt-2">
+                {% if hotels|length > 1 %}<button class="btn btn-ghost" onclick="goToStep(1)">
+                    <span class="material-symbols-outlined">arrow_back</span> Back
+                </button>{% endif %}
+                <button class="btn btn-primary flex-1" onclick="goToStep(3)">
+                    <span>See available rooms</span>
                     <span class="material-symbols-outlined">arrow_forward</span>
                 </button>
+                </div>
             </section>
 
-            <!-- Step 2: Room Selection (hidden initially) -->
+            <!-- Step 3: Room Selection (hidden initially) -->
             <section class="card card-body hidden" id="section-room">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
@@ -123,19 +163,13 @@
                 </p>
                 <div id="room-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
                 <div class="flex gap-3 mt-4">
-                    <button class="btn btn-ghost" onclick="goToStep(1)">
+                    <button class="btn btn-ghost" onclick="goToStep(2)">
                         <span class="material-symbols-outlined">arrow_back</span> Back
-                    </button>
-                </div>
-                <!-- Mobile: once a room is chosen, Next floats above the bottom navigation. -->
-                <div id="room-next-floating" class="hidden md:hidden fixed right-4 bottom-24 z-40">
-                    <button type="button" onclick="goToStep(3)" class="btn btn-primary rounded-full shadow-2xl px-6 h-14">
-                        Next <span class="material-symbols-outlined">arrow_forward</span>
                     </button>
                 </div>
             </section>
 
-            <!-- Step 3: Guest Details (hidden initially) -->
+            <!-- Step 4: Guest Details (hidden initially) -->
             <section class="card card-body hidden" id="section-details">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
@@ -180,7 +214,7 @@
                 </div>
                 <p class="text-sm text-error mt-3 min-h-5" id="details-feedback" role="alert"></p>
                 <div class="flex gap-3 mt-4">
-                    <button class="btn btn-ghost" onclick="goToStep(2)">
+                    <button class="btn btn-ghost" onclick="goToStep(3)">
                         <span class="material-symbols-outlined">arrow_back</span> Back
                     </button>
                     <button class="btn btn-primary flex-1" onclick="goToReview()">
@@ -190,7 +224,7 @@
                 </div>
             </section>
 
-            <!-- Step 4: Payment (hidden initially) -->
+            <!-- Step 5: Payment (hidden initially) -->
             <section class="card card-body hidden" id="section-pay">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
@@ -251,7 +285,7 @@
                 </div>
 
                 <div class="flex gap-3">
-                    <button class="btn btn-ghost" onclick="goToStep(3)">
+                    <button class="btn btn-ghost" onclick="goToStep(4)">
                         <span class="material-symbols-outlined">arrow_back</span> Back
                     </button>
                     <button class="btn btn-secondary flex-1 btn-lg" id="confirm-booking" onclick="confirmBooking()">
@@ -292,6 +326,12 @@
                 <div class="space-y-3" id="summary-breakdown">
                     <div class="flex items-center justify-between py-2">
                         <span class="text-sm text-on-surface-variant flex items-center gap-2">
+                            <span class="material-symbols-outlined text-sm">apartment</span>
+                            <span id="summary-hotel">Choose a hotel</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between py-2">
+                        <span class="text-sm text-on-surface-variant flex items-center gap-2">
                             <span class="material-symbols-outlined text-sm">calendar_today</span>
                             <span id="summary-dates">Select dates</span>
                         </span>
@@ -322,7 +362,7 @@
                     </div>
                 </div>
 
-                <button class="btn btn-primary w-full hidden" id="sticky-continue" onclick="goToStep(2)">
+                <button class="btn btn-primary w-full hidden" id="sticky-continue" onclick="goToStep(3)">
                     Continue <span class="material-symbols-outlined">arrow_forward</span>
                 </button>
 
@@ -340,6 +380,16 @@
         </div>
     </div>
 </main>
+
+<!-- Mobile: once a room is chosen, Next floats above the bottom navigation.
+     It lives outside the cards: a card that lifts on hover (transform) would
+     trap a fixed element inside it and clip it away. -->
+<div id="room-next-floating" class="hidden md:hidden fixed right-4 z-[60]" style="bottom: calc(6rem + env(safe-area-inset-bottom, 0px));">
+    <button type="button" onclick="goToStep(4)" class="btn btn-primary rounded-full shadow-2xl px-6 h-14">
+        Next <span class="material-symbols-outlined">arrow_forward</span>
+    </button>
+</div>
+{{ hotels|json_script:"hotels-data" }}
 
 {% include "frontend/components/_guest_nav.html" %}
 {% endblock %}
@@ -368,7 +418,34 @@
         currentStep: 1,
     };
 
-    var HOTEL_ID = {{ hotel_id|default:"''" }};
+    var HOTELS = JSON.parse(document.getElementById('hotels-data').textContent);
+    var HOTEL_ID = Number('{{ hotel_id|default:"" }}') || (HOTELS.length === 1 ? HOTELS[0].id : null);
+    if (HOTEL_ID && !HOTELS.some(function (h) { return h.id === HOTEL_ID; })) HOTEL_ID = null;
+    function hotelName() { var h = HOTELS.find(function (x) { return x.id === HOTEL_ID; }); return h ? h.name : ''; }
+
+    function selectHotel(id) {
+        if (id !== HOTEL_ID) { HOTEL_ID = id; bookingState.selectedRoom = null; bookingState.rooms = []; }
+        document.querySelectorAll('[data-hotel-id]').forEach(function (b) {
+            var on = Number(b.getAttribute('data-hotel-id')) === HOTEL_ID;
+            b.classList.toggle('border-primary', on); b.classList.toggle('ring-2', on); b.classList.toggle('ring-primary/20', on);
+            b.setAttribute('aria-pressed', on);
+            b.querySelector('[data-hotel-check]').classList.toggle('hidden', !on);
+        });
+        document.getElementById('dates-hotel-name').textContent = hotelName() || 'your hotel';
+    }
+    document.querySelectorAll('[data-hotel-id]').forEach(function (b) {
+        b.addEventListener('click', function () { selectHotel(Number(b.getAttribute('data-hotel-id'))); goToStep(2); });
+    });
+
+    // Why the chosen dates can't be used, or ''.
+    function datesProblem() {
+        var ci = document.getElementById('check-in').value, co = document.getElementById('check-out').value;
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        if (!ci || !co) return 'Choose your check-in and check-out dates.';
+        if (new Date(ci + 'T00:00:00') < today) return 'Check-in can\'t be in the past.';
+        if (co <= ci) return 'Check-out must be after check-in.';
+        return '';
+    }
 
     // Verify a Paystack payment server-side. Webhooks can be slow and the
     // verify endpoint can hit transient Paystack API hiccups, so retry a few
@@ -477,20 +554,28 @@
     }
 
     function goToReview() {
-        if (!showDetailsProblem()) goToStep(4);
+        if (!showDetailsProblem()) goToStep(5);
     }
 
     // Step navigation
     function goToStep(step) {
-        if (step >= 3 && !getSelectedRoom()) {
+        var datesFeedback = document.getElementById('dates-feedback');
+        if (step >= 2 && !HOTEL_ID) {
+            step = 1;
+        } else if (step >= 3 && datesProblem()) {
+            datesFeedback.textContent = datesProblem();
             step = 2;
+        } else if (step >= 4 && !getSelectedRoom()) {
+            step = 3;
             if (window.StayHub) StayHub.Toast.error('Choose a room first.');
         }
+        if (step !== 2) datesFeedback.textContent = '';
+        var enteringRooms = step === 3 && bookingState.currentStep !== 3;
         bookingState.currentStep = step;
         // Hide all sections
         document.querySelectorAll('[id^="section-"]').forEach(s => s.classList.add('hidden'));
         // Show current section
-        const sectionMap = { 1: 'dates', 2: 'room', 3: 'details', 4: 'pay' };
+        const sectionMap = { 1: 'hotel', 2: 'dates', 3: 'room', 4: 'details', 5: 'pay' };
         const section = document.getElementById('section-' + sectionMap[step]);
         if (section) {
             section.classList.remove('hidden');
@@ -498,7 +583,7 @@
         }
         // Update steps
         document.querySelectorAll('.step').forEach(s => s.classList.remove('active', 'completed'));
-        for (let i = 1; i <= 4; i++) {
+        for (let i = 1; i <= 5; i++) {
             const stepEl = document.getElementById('step-' + sectionMap[i]);
             if (stepEl) {
                 if (i < step) stepEl.classList.add('completed');
@@ -507,6 +592,7 @@
         }
         // Update summary
         updateSummary();
+        if (enteringRooms) loadRooms();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -517,6 +603,7 @@
         const guests = document.getElementById('guest-count').innerText;
         const nights = Math.max(1, Math.ceil((new Date(checkOut) - new Date(checkIn)) / (1000 * 60 * 60 * 24)) || 1);
 
+        document.getElementById('summary-hotel').textContent = hotelName() || 'Choose a hotel';
         // Date display
         document.getElementById('summary-dates').textContent = checkIn && checkOut
             ? formatDate(checkIn) + ' - ' + formatDate(checkOut)
@@ -531,7 +618,7 @@
             // Update room preview image
             const imgContainer = document.getElementById('summary-room-image-container');
             if (room.image) {
-                imgContainer.innerHTML = `<img src="${room.image}" alt="Room ${room.room_number}" class="w-full h-full object-cover" />`;
+                imgContainer.innerHTML = `<img src="${room.image}" ${room.image_srcset ? `srcset="${room.image_srcset}" sizes="360px"` : ''} alt="Room ${room.room_number}" class="w-full h-full object-cover" />`;
                 imgContainer.classList.remove('bg-gradient-to-br', 'from-primary-container/20', 'to-secondary-container/30', 'flex', 'items-center', 'justify-center');
             } else {
                 imgContainer.innerHTML = '<span class="material-symbols-outlined text-primary" style="font-size: 48px;">meeting_room</span>';
@@ -568,7 +655,7 @@
         // Mobile floating Next: only on the room step, once a room is chosen.
         const floatingNext = document.getElementById('room-next-floating');
         if (floatingNext) {
-            floatingNext.classList.toggle('hidden', !(room && bookingState.currentStep === 2));
+            floatingNext.classList.toggle('hidden', !(room && bookingState.currentStep === 3));
         }
     }
 
@@ -591,7 +678,7 @@
                     class="relative text-left overflow-hidden rounded-xl border-2 transition-all duration-300 cursor-pointer
                     ${isSelected ? 'border-primary ring-2 ring-primary/20' : 'border-outline-variant hover:border-primary/50'}">
                     <div class="aspect-[16/9] relative overflow-hidden ${imgSrc ? '' : 'bg-gradient-to-br from-primary-container/20 to-secondary-container/30'}">
-                        ${imgSrc ? `<img loading="lazy" decoding="async" src="${imgSrc}" alt="Room ${room.room_number}" class="absolute inset-0 w-full h-full object-cover" />` : ''}
+                        ${imgSrc ? `<img loading="lazy" decoding="async" src="${imgSrc}" ${room.image_srcset ? `srcset="${room.image_srcset}" sizes="(min-width: 768px) 33vw, 100vw"` : ''} alt="Room ${room.room_number}" class="absolute inset-0 w-full h-full object-cover" />` : ''}
                         <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
                         <div class="absolute top-3 left-3">
                             <span class="badge badge-primary text-[10px]">${escapeHtml(room.room_type?.type_name || 'Room')}</span>
@@ -625,7 +712,7 @@
                 updateSummary();
             };
             card.addEventListener('click', (event) => {
-                if (event.target.closest('[data-room-next]')) { goToStep(3); return; }
+                if (event.target.closest('[data-room-next]')) { goToStep(4); return; }
                 choose();
             });
             card.addEventListener('keydown', (event) => {
@@ -684,7 +771,7 @@
         }
 
         if (detailsProblem()) {
-            goToStep(3);
+            goToStep(4);
             showDetailsProblem();
             return;
         }
@@ -742,13 +829,19 @@
     }
 
     // Event listeners - update summary and reload rooms when dates change
-    document.getElementById('check-in').addEventListener('change', function() {
-        updateSummary();
-        if (bookingState.currentStep === 2) loadRooms();
-    });
-    document.getElementById('check-out').addEventListener('change', function() {
-        updateSummary();
-        if (bookingState.currentStep === 2) loadRooms();
+    ['check-in', 'check-out'].forEach(function (id) {
+        document.getElementById(id).addEventListener('change', function () {
+            var ci = document.getElementById('check-in'), co = document.getElementById('check-out');
+            if (id === 'check-in' && ci.value) {
+                co.min = ci.value;
+                if (co.value <= ci.value) {  // keep check-out after check-in
+                    var next = new Date(ci.value + 'T00:00:00'); next.setDate(next.getDate() + 1);
+                    co.value = next.toISOString().split('T')[0];
+                }
+            }
+            document.getElementById('dates-feedback').textContent = '';
+            updateSummary();
+        });
     });
 
     // Sensible defaults: check-in today, check-out in 5 days (min = today)
@@ -756,7 +849,7 @@
         var today = new Date();
         var inFiveDays = new Date(today);
         inFiveDays.setDate(today.getDate() + 5);
-        var fmt = function (d) { return d.toISOString().split('T')[0]; };
+        var fmt = function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
         var checkIn = document.getElementById('check-in');
         var checkOut = document.getElementById('check-out');
         if (checkIn && !checkIn.value) checkIn.value = fmt(today);
@@ -766,7 +859,8 @@
 
     // Verify Paystack callbacks before loading a fresh booking form.
     completePaystackReturn().then(function (handled) {
-        if (!handled) { loadRooms(); updateSummary(); }
+        if (handled) return;
+        if (HOTEL_ID) { selectHotel(HOTEL_ID); goToStep(2); } else { goToStep(1); }
     });
 
     // Staff: find an existing guest and prefill the guest details form.

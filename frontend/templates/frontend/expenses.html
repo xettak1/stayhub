@@ -120,7 +120,7 @@
       id: $('exp-id').value || null, hotel_id: $('exp-hotel') ? $('exp-hotel').value : null,
       category: $('exp-category').value, amount: $('exp-amount').value, expense_date: $('exp-date').value,
       vendor: $('exp-vendor').value, reference: $('exp-reference').value, description: $('exp-description').value
-    }).then(function (d) { StayHub.Toast.success(d.detail); setTimeout(function () { location.reload(); }, 600); })
+    }).then(function (d) { StayHub.Toast.success(d.detail); setTimeout(function () { StayHub.refresh(); }, 600); })
       .catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
   });
 })();

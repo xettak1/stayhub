@@ -136,7 +136,7 @@
 {% block extra_scripts %}
 <script>
 (function () {
-  function done(d) { StayHub.Toast.success(d.detail); setTimeout(function () { location.reload(); }, 700); }
+  function done(d) { StayHub.Toast.success(d.detail); setTimeout(function () { StayHub.refresh(); }, 700); }
   document.querySelectorAll('[data-respond]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var card = btn.closest('[data-complaint]');

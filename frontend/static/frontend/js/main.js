@@ -8,29 +8,42 @@
 
   // ===================== TOAST SYSTEM =====================
   const Toast = {
+    // Slides and fades in, fades out; a new message replaces the old one
+    // smoothly, and the same message twice in a row just stays up longer.
     show: function(message, type, duration) {
       type = type || 'info';
-      duration = duration || 3200;
-
-      // Remove existing toast
-      var existing = document.querySelector('.toast');
-      if (existing) existing.remove();
+      duration = duration || (type === 'error' ? 4500 : 3200);
+      var existing = document.querySelector('.toast:not(.toast-leaving)');
+      if (existing && existing.textContent === message && existing.classList.contains('toast-' + type)) {
+        clearTimeout(existing._timer);
+        existing._timer = setTimeout(function() { Toast.hide(existing); }, duration);
+        return existing;
+      }
+      if (existing) Toast.hide(existing);
 
       var toast = document.createElement('div');
-      toast.className = 'toast toast-' + type + ' toast-visible';
+      toast.className = 'toast toast-' + type;
+      toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
       toast.textContent = message;
       document.body.appendChild(toast);
-
-      setTimeout(function() {
-        toast.classList.remove('toast-visible');
-        setTimeout(function() { toast.remove(); }, 300);
-      }, duration);
+      toast.getBoundingClientRect();  // start from the hidden state so the entrance animates
+      toast.classList.add('toast-visible');
+      toast._timer = setTimeout(function() { Toast.hide(toast); }, duration);
+      return toast;
     },
 
-    success: function(msg) { this.show(msg, 'success'); },
-    error: function(msg) { this.show(msg, 'error'); },
-    warning: function(msg) { this.show(msg, 'warning'); },
-    info: function(msg) { this.show(msg, 'info'); }
+    hide: function(toast) {
+      if (!toast || toast.classList.contains('toast-leaving')) return;
+      clearTimeout(toast._timer);
+      toast.classList.add('toast-leaving');
+      toast.classList.remove('toast-visible');
+      setTimeout(function() { toast.remove(); }, 350);
+    },
+
+    success: function(msg) { return this.show(msg, 'success'); },
+    error: function(msg) { return this.show(msg, 'error'); },
+    warning: function(msg) { return this.show(msg, 'warning'); },
+    info: function(msg) { return this.show(msg, 'info'); }
   };
 
   // ===================== MODAL SYSTEM =====================
@@ -51,9 +64,8 @@
         '</div>';
 
       document.body.appendChild(overlay);
-      requestAnimationFrame(function() {
-        overlay.classList.add('active');
-      });
+      overlay.getBoundingClientRect();  // so the fade and scale-in actually animate
+      overlay.classList.add('active');
 
       var promise = new Promise(function(resolve) {
         overlay.querySelector('.modal-confirm').addEventListener('click', function() {
@@ -334,7 +346,8 @@
     HeaderScroll.init();
     SearchHandler.init();
     DataAttrs.init();
-    document.querySelectorAll('img:not([loading])').forEach(function(img) {
+    // Lazy-load images further down; never the main photo at the top of the page.
+    document.querySelectorAll('img:not([loading]):not([fetchpriority="high"])').forEach(function(img) {
       img.loading = 'lazy';
       img.decoding = 'async';
     });
@@ -343,16 +356,32 @@
         Toast.success(form.getAttribute('data-toast-success'));
       });
     });
-    window.addEventListener('error', function() {
-      Toast.error('We could not complete that action. Please try again.');
+    // Only an error from our own code right after the person did something is
+    // worth a message. Browser extensions, chart resize warnings ("ResizeObserver
+    // loop"), cancelled page transitions and requests cut off by leaving the page
+    // used to flash "We could not complete that action" for no reason.
+    var lastAction = 0;
+    ['click', 'submit', 'keydown'].forEach(function(type) {
+      document.addEventListener(type, function() { lastAction = Date.now(); }, true);
     });
-    window.addEventListener('unhandledrejection', function() {
-      Toast.error('We could not complete that action. Please try again.');
+    function worthTelling(message, filename) {
+      if (Date.now() - lastAction > 3000) return false;
+      if (/ResizeObserver|Script error|AbortError|aborted|cancel|transition|NetworkError|Failed to fetch|Load failed/i.test(message || '')) return false;
+      if (filename && filename.indexOf(location.origin) !== 0) return false;
+      return true;
+    }
+    window.addEventListener('error', function(e) {
+      if (worthTelling(e.message, e.filename)) Toast.error('We could not complete that action. Please try again.');
+    });
+    window.addEventListener('unhandledrejection', function(e) {
+      var r = e.reason || {};
+      if (worthTelling((r.name || '') + ' ' + (r.message || r))) Toast.error('We could not complete that action. Please try again.');
     });
   }
 
   // Expose to global scope for inline usage
   window.StayHub = {
+    refresh: function() { if (window.__softRefresh) window.__softRefresh(); else window.location.reload(); },
     Toast: Toast,
     Modal: Modal,
     DarkMode: DarkMode,

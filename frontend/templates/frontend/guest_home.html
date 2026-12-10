@@ -1,5 +1,5 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load static images %}
 {% block title %}StayHub | Luxury Stays in Ghana{% endblock %}
 {% block body_class %}bg-background text-on-surface selection:bg-primary-fixed selection:text-on-primary-fixed pb-16{% endblock %}
 {% block live %}refresh{% endblock %}
@@ -158,7 +158,7 @@
         {% if hero %}
         <div class="space-y-5">
             <a href="{% url 'hotel_details' %}?hotel={{ hero.id }}" class="block relative h-[400px] rounded-2xl overflow-hidden shadow-xl active:scale-[0.98] transition-all duration-300 group">
-                <img src="{{ hero.image }}" alt="" class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" fetchpriority="high" decoding="async">
+                <img src="{{ hero.image }}"{% with ss=hero.image|srcset %}{% if ss %} srcset="{{ ss }}" sizes="100vw"{% endif %}{% endwith %} alt="" class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" fetchpriority="high" decoding="async">
                 <div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/30 to-transparent"></div>
                 <span class="absolute top-4 left-4 badge badge-primary text-[10px]">{{ hero.category_label|upper }}</span>
                 <div class="absolute bottom-0 left-0 p-6 w-full">
@@ -193,7 +193,7 @@
                 {% for hotel in featured_hotels|slice:"1:3" %}
                 <a href="{% url 'hotel_details' %}?hotel={{ hotel.id }}" class="flex flex-col gap-2 group active:scale-[0.97] transition-all">
                     <div class="relative h-44 rounded-2xl overflow-hidden shadow-md">
-                        <img src="{{ hotel.image }}" alt="" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                        <img src="{{ hotel.image }}"{% with ss=hotel.image|srcset %}{% if ss %} srcset="{{ ss }}" sizes="(min-width: 768px) 33vw, 80vw"{% endif %}{% endwith %} alt="" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                         <div class="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent"></div>
                         {% if hotel.rating %}
                         <div class="absolute bottom-2.5 left-3 flex items-center gap-1 text-white">

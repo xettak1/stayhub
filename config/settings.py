@@ -211,6 +211,8 @@ MEDIA_ROOT = BASE_DIR / "media"
 # raises InvalidStorageError on every FileField save.
 # On serverless hosts (Vercel) there is no collectstatic step at runtime,
 # so WhiteNoise serves files straight from STATICFILES_DIRS.
+# How long browsers and Vercel's CDN keep static files (see config/static_headers.py).
+WHITENOISE_ADD_HEADERS_FUNCTION = "config.static_headers.add_headers"
 WHITENOISE_USE_FINDERS = config("WHITENOISE_USE_FINDERS", default=bool(config("VERCEL", default="")), cast=bool)
 
 STORAGES = {
@@ -244,7 +246,9 @@ if AWS_STORAGE_BUCKET_NAME:
     # for a private bucket with signed, expiring URLs instead.
     AWS_QUERYSTRING_AUTH = config("AWS_QUERYSTRING_AUTH", default=False, cast=bool)
     AWS_DEFAULT_ACL = None  # the bucket policy controls access
-    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
+    # Uploaded files never change (new uploads get new names), so browsers and
+    # CDNs may keep them for a year.
+    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "public, max-age=31536000, immutable"}
     AWS_LOCATION = config("AWS_LOCATION", default="media")
     STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
     if AWS_S3_CUSTOM_DOMAIN:

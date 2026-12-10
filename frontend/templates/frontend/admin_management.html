@@ -617,7 +617,7 @@
                     if (!confirmed) return;
                     postJson('{% url "admin_room_delete" %}', { id: room.id }).then(function () {
                         StayHub.Toast.success('Room deleted');
-                        setTimeout(function () { window.location.reload(); }, 700);
+                        setTimeout(function () { StayHub.refresh(); }, 700);
                     }).catch(function (e) { StayHub.Toast.error(e.message); });
                 });
             });
@@ -637,7 +637,7 @@
             btn.disabled = true;
             postJson('{% url "admin_room_save" %}', payload).then(function () {
                 StayHub.Toast.success('Room saved');
-                setTimeout(function () { window.location.reload(); }, 700);
+                setTimeout(function () { StayHub.refresh(); }, 700);
             }).catch(function (e) {
                 StayHub.Toast.error(e.message);
                 btn.disabled = false;
@@ -706,7 +706,7 @@
                     if (!confirmed) return;
                     postJson('{% url "admin_staff_delete" %}', { id: staff.id }).then(function () {
                         StayHub.Toast.success('Employee removed');
-                        setTimeout(function () { window.location.reload(); }, 700);
+                        setTimeout(function () { StayHub.refresh(); }, 700);
                     }).catch(function (e) { StayHub.Toast.error(e.message); });
                 });
             });
@@ -728,7 +728,7 @@
             btn.disabled = true;
             postJson('{% url "admin_staff_save" %}', payload).then(function () {
                 StayHub.Toast.success('Employee saved');
-                setTimeout(function () { window.location.reload(); }, 700);
+                setTimeout(function () { StayHub.refresh(); }, 700);
             }).catch(function (e) {
                 StayHub.Toast.error(e.message);
                 btn.disabled = false;
@@ -763,7 +763,7 @@
             postJson('{% url "admin_staff_status" %}', statusPayload).then(function (d) {
                 StayHub.Toast.success(d.detail);
                 closeModal('status-modal');
-                setTimeout(function () { window.location.reload(); }, 700);
+                setTimeout(function () { StayHub.refresh(); }, 700);
             }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
         });
 
@@ -797,7 +797,7 @@
             }).then(function (d) {
                 StayHub.Toast.success(d.detail);
                 closeModal('type-modal');
-                setTimeout(function () { window.location.reload(); }, 900);
+                setTimeout(function () { StayHub.refresh(); }, 900);
             }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
         });
 
@@ -845,7 +845,7 @@
                     if (!confirmed) return;
                     postJson('{% url "admin_hotel_delete" %}', { id: hotel.id }).then(function () {
                         StayHub.Toast.success('Property removed');
-                        setTimeout(function () { window.location.reload(); }, 700);
+                        setTimeout(function () { StayHub.refresh(); }, 700);
                     }).catch(function (e) { StayHub.Toast.error(e.message); });
                 });
             });
@@ -876,7 +876,7 @@
                 });
             }).then(function () {
                 StayHub.Toast.success('Property saved');
-                setTimeout(function () { window.location.reload(); }, 700);
+                setTimeout(function () { StayHub.refresh(); }, 700);
             }).catch(function (e) {
                 StayHub.Toast.error(e.message);
                 btn.disabled = false;

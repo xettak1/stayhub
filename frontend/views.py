@@ -32,6 +32,7 @@ from apps.rooms.models import Room, RoomType
 from apps.hotels.models import Department, Hotel
 from apps.accounts import hr
 from apps.common import roles
+from apps.common.images import shrink as shrink_image, srcset_for
 from apps.common.mixins import is_global_user
 from apps.reservations.booking import BookingError, availability, lifecycle, payments as booking_payments
 from apps.reservations.booking.dates import Stay
@@ -341,7 +342,7 @@ def profile(request):
         full_name = (request.POST.get("full_name") or "").strip()
         email = (request.POST.get("email") or "").strip().lower()
         staff_phone = _phone_value(request.POST.get("country_code"), request.POST.get("staff_phone"))
-        upload = request.FILES.get("profile_picture")
+        upload = shrink_image(request.FILES.get("profile_picture"), 512)
         if not full_name or not email or not staff_phone:
             return render_profile(profile_error="Name, email, and a valid phone number are required.")
         # Prevent email collisions across the two entity kinds.
@@ -834,7 +835,13 @@ def booking(request):
     user_name = getattr(request.user, 'staff_name', name) if request.user.is_authenticated else name
     is_staff = roles.is_staff_member(request.user)
     hotel_id = request.GET.get("hotel", "")
+    hotels = _hotel_cards()
+    if is_staff and not is_global_user(request.user) and getattr(request.user, "hotel_id", None):
+        # Front-desk staff book for their own hotel only.
+        hotels = [h for h in hotels if h["id"] == request.user.hotel_id]
+        hotel_id = str(request.user.hotel_id)
     return render(request, "frontend/booking.html", {
+        "hotels": hotels,
         "display_name": name,
         "user_email": user_email,
         "user_phone": user_phone,
@@ -1158,6 +1165,7 @@ def booking_options(request):
             "status": room.status,
             "floor": room.floor,
             "image": static(room.image) if room.image else "",
+            "image_srcset": srcset_for(static(room.image)) if room.image else "",
             "hotel": {
                 "id": room.hotel_id,
                 "hotel_name": room.hotel.hotel_name,
@@ -1777,7 +1785,7 @@ def admin_hotel_save(request):
 
     if request.content_type and request.content_type.startswith("multipart"):
         payload = request.POST
-        upload = request.FILES.get("hotel_image")
+        upload = shrink_image(request.FILES.get("hotel_image"), 1600)
     else:
         payload = _payload_json(request)
         upload = None

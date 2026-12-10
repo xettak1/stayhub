@@ -1,5 +1,5 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load static images %}
 {% block title %}StayHub | {{ hotel_name }}{% endblock %}
 {% block body_class %}bg-surface text-on-surface selection:bg-secondary-container/30 pb-24{% endblock %}
 {% block content %}
@@ -18,7 +18,7 @@
         <div class="flex h-full overflow-x-auto snap-x snap-mandatory scroll-hide" id="hotel-gallery" aria-label="Photos of {{ hotel_name }}">
             {% for photo in gallery %}
             <div class="min-w-full h-full snap-start relative">
-                <img class="w-full h-full object-cover" src="{{ photo.url }}" alt="{{ photo.alt }}"
+                <img class="w-full h-full object-cover" src="{{ photo.url }}" alt="{{ photo.alt }}"{% with ss=photo.url|srcset %}{% if ss %} srcset="{{ ss }}" sizes="100vw"{% endif %}{% endwith %}
                      {% if forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
             </div>
             {% endfor %}

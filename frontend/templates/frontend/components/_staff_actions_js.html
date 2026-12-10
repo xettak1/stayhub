@@ -29,7 +29,7 @@ POSTs the JSON payload, shows the server's message, and reloads on success.
     post(button.getAttribute('data-action'), payload)
       .then(function (data) {
         StayHub.Toast.success(data.detail || 'Done.');
-        setTimeout(function () { window.location.reload(); }, 600);
+        setTimeout(function () { StayHub.refresh(); }, 600);
       })
       .catch(function (err) {
         StayHub.Toast.error(err.message);

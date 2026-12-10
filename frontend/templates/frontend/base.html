@@ -30,27 +30,51 @@
 <link rel="stylesheet" href="{% static 'frontend/css/base.css' %}">
 <link rel="stylesheet" href="{% static 'frontend/css/components.css' %}">
 
-<!-- Live updates (components/_live.html): when a page refreshes itself because
-     its data changed, crossfade old → new instead of flashing white, and don't
-     replay entrance animations, so the change is barely noticeable.
-     Ordinary link clicks are not affected. -->
+<!-- Smooth page changes: every same-site navigation crossfades instead of
+     flashing white. A refresh after an action or a live update goes through
+     StayHub.refresh(), a "replace" navigation (plain reloads never get a view
+     transition), keeps the scroll position and tab, and doesn't replay
+     entrance animations, so the change is barely noticeable. -->
 <style>
 @view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
 html.live-quiet *, html.live-quiet *::before, html.live-quiet *::after { animation: none !important; transition: none !important; }
 </style>
 <script>
 (function () {
-  var quiet = false;
-  try { quiet = sessionStorage.getItem('liveReload') === '1'; sessionStorage.removeItem('liveReload'); } catch (e) {}
+  var quiet = false, hash = '';
+  try {
+    quiet = sessionStorage.getItem('liveReload') === '1'; sessionStorage.removeItem('liveReload');
+    hash = sessionStorage.getItem('refreshHash') || ''; sessionStorage.removeItem('refreshHash');
+  } catch (e) {}
+  if (hash && !location.hash) history.replaceState(history.state, '', location.pathname + location.search + hash);
   window.__liveQuiet = quiet;
   if (quiet) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    // Don't paint until the whole page (and the scroll restore at its end) is in,
+    // so it appears where the reader was instead of at the top and then jumping.
+    var hold = document.createElement('link');
+    hold.rel = 'expect'; hold.href = '#page-end'; hold.setAttribute('blocking', 'render');
+    document.head.appendChild(hold);
     document.documentElement.classList.add('live-quiet');
     window.addEventListener('load', function () { setTimeout(function () { document.documentElement.classList.remove('live-quiet'); }, 400); });
   }
-  // Only live refreshes get the crossfade; normal navigation stays as it was.
-  window.addEventListener('pagereveal', function (e) { if (e.viewTransition && !quiet) e.viewTransition.skipTransition(); });
-  window.addEventListener('pageswap', function (e) { if (e.viewTransition && !window.__liveLeaving) e.viewTransition.skipTransition(); });
+  // Reload the page smoothly, staying where the reader was.
+  window.__softRefresh = function () {
+    try {
+      sessionStorage.setItem('liveReload', '1');
+      sessionStorage.setItem('softScroll:' + location.pathname + location.search, String(window.scrollY));
+      if (location.hash) sessionStorage.setItem('refreshHash', location.hash);
+    } catch (e) {}
+    location.replace(location.pathname + location.search);
+  };
+  // A transition that is skipped or interrupted rejects its promises; that is harmless, not an error.
+  function quietly(t) { if (t) [t.ready, t.finished, t.updateCallbackDone].forEach(function (pr) { if (pr) pr.catch(function () {}); }); }
+  window.addEventListener('pagereveal', function (e) { quietly(e.viewTransition); });
+  window.addEventListener('pageswap', function (e) { quietly(e.viewTransition); });
 })();
 </script>
 
@@ -196,6 +220,29 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 {% block extra_scripts %}{% endblock %}
+<script>
+(function () {  // back to the same scroll position after StayHub.refresh()
+  try {
+    var key = 'softScroll:' + location.pathname + location.search, y = sessionStorage.getItem(key);
+    if (y === null) return;
+    sessionStorage.removeItem(key);
+    // Images may not have loaded yet, so the page can be too short to reach the old
+    // position; hold the height until they have, so there is no jump.
+    var root = document.documentElement;
+    // The site scrolls smoothly; this must be instant or the page visibly glides down.
+    var jump = function () { window.scrollTo({ top: +y, behavior: 'instant' }); };
+    root.style.minHeight = (+y + window.innerHeight) + 'px';
+    jump();
+    // Scrolling before the page is shown doesn't stick, so do it again as it appears.
+    window.addEventListener('pagereveal', function () { jump(); });
+    window.addEventListener('load', function () {
+      if (Math.abs(window.scrollY - y) > 2) jump();
+      root.style.minHeight = '';
+    });
+  } catch (e) {}
+})();
+</script>
+<div id="page-end" hidden></div>
 {% if user.is_authenticated %}{% include "frontend/components/_live.html" %}{% endif %}
 </body>
 </html>

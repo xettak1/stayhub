@@ -25,19 +25,6 @@ Live updates for signed-in people (see frontend/live.py).
   var body = document.body, mode = body.getAttribute('data-live') || 'notify';
   var since = null, sig = null, stale = false, timer = null, inflight = false;
   var baseTitle = document.title.replace(/^\(\d+\+?\)\s*/, '');
-  var scrollKey = 'liveScroll:' + location.pathname + location.search;
-
-  // Put the reader back where they were after an automatic refresh, before anything is painted.
-  try {
-    var y = sessionStorage.getItem(scrollKey);
-    if (y !== null) {
-      sessionStorage.removeItem(scrollKey);
-      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-      window.scrollTo(0, +y);
-      window.addEventListener('load', function () { if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, +y); });
-    }
-  } catch (e) {}
-
   function userBusy() {
     var a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
@@ -61,13 +48,8 @@ Live updates for signed-in people (see frontend/live.py).
 
   var recent = [];  // pop-ups still on screen; shown again after an automatic refresh
   function refreshNow() {
-    try {
-      sessionStorage.setItem(scrollKey, String(window.scrollY));
-      sessionStorage.setItem('liveCarry', JSON.stringify({ since: since, notes: recent }));
-      sessionStorage.setItem('liveReload', '1');
-    } catch (e) {}
-    window.__liveLeaving = true;
-    location.reload();
+    try { sessionStorage.setItem('liveCarry', JSON.stringify({ since: since, notes: recent })); } catch (e) {}
+    window.__softRefresh();
   }
   var pill = document.getElementById('live-pill');
   pill.addEventListener('click', refreshNow);

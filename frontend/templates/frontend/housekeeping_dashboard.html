@@ -149,7 +149,7 @@
       issue: document.getElementById('report-issue').value
     }).then(function (d) {
       StayHub.Toast.success(d.detail);
-      setTimeout(function () { window.location.reload(); }, 600);
+      setTimeout(function () { StayHub.refresh(); }, 600);
     }).catch(function (err) { StayHub.Toast.error(err.message); btn.disabled = false; });
   });
   document.querySelectorAll('[data-assign]').forEach(function (select) {
@@ -157,7 +157,7 @@
       if (!select.value) return;
       select.disabled = true;
       StaffAction.post('{% url "staff_maintenance_assign" %}', { task_id: select.getAttribute('data-assign'), worker_id: select.value })
-        .then(function (d) { StayHub.Toast.success(d.detail); setTimeout(function () { window.location.reload(); }, 600); })
+        .then(function (d) { StayHub.Toast.success(d.detail); setTimeout(function () { StayHub.refresh(); }, 600); })
         .catch(function (err) { StayHub.Toast.error(err.message); select.disabled = false; select.value = ''; });
     });
   });
