@@ -127,4 +127,4 @@ class Command(BaseCommand):
         room.status, room.reservation = Room.RoomStatus.OCCUPIED, resv
         room.housekeeping_status = Room.HousekeepingStatus.OUT_OF_SERVICE
         room.save(update_fields=["status", "reservation", "housekeeping_status"])
-        self.stdout.write(f"Demo guest checked in to room {room.room_number} at {hotel.hotel_name} (reservation #{resv.pk}).")
+        self.stdout.write(f"Demo guest checked in to room {room.room_number} at {hotel.hotel_name} (reservation {resv.reference}).")

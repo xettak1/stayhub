@@ -102,7 +102,7 @@ def auto_refund(invoice, note="Refund", actor=None, limit=None, raise_errors=Fal
             logger.warning("Paystack refund of %s on invoice %s failed: %s", amount, invoice.pk, exc)
             if raise_errors and not sent:
                 raise
-            _tell_accounts(invoice, f"Paystack could not refund GH₵{amount:,.2f} on invoice #{invoice.pk}: {exc} "
+            _tell_accounts(invoice, f"Paystack could not refund GH₵{amount:,.2f} on invoice {invoice.number}: {exc} "
                                     "Refund the guest another way.")
             break
         payments.append(Payment.objects.create(

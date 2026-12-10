@@ -22,7 +22,7 @@ def _run(modeladmin, request, queryset, operation, done):
             operation(reservation)
             ok += 1
         except BookingError as exc:
-            modeladmin.message_user(request, f"Reservation #{reservation.pk}: {exc.message}", messages.ERROR)
+            modeladmin.message_user(request, f"Reservation {reservation.reference}: {exc.message}", messages.ERROR)
     if ok:
         modeladmin.message_user(request, f"{ok} reservation(s) {done}.", messages.SUCCESS)
 

@@ -360,7 +360,7 @@ class GuestPagesTests(StayBase):
         self.assertIsNotNone(pending.cancelled_at)
         for staff in (desk, manager):
             note = staff.notifications.get()
-            self.assertIn(f"cancelled booking #{pending.pk}", note.message)
+            self.assertIn(f"cancelled booking {pending.reference}", note.message)
             self.assertEqual(note.link, reverse("reservation_detail", args=[pending.pk]))
         self.assertFalse(accountant.notifications.exists())
         staff_client = Client()

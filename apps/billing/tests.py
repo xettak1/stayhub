@@ -234,7 +234,7 @@ class PaystackBillingTests(TestCase):
 
 		bookings = self.client.get(body["redirect_url"])
 		self.assertContains(bookings, "Payment received")
-		self.assertContains(bookings, f"#{self.invoice.reservation_id}")
+		self.assertContains(bookings, self.invoice.reservation.reference)
 
 	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
 	def test_verify_sends_desk_staff_to_the_reservations_list(self):

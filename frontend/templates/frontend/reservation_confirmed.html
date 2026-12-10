@@ -21,8 +21,8 @@
                     <span class="material-symbols-outlined text-white">confirmation_number</span>
                 </div>
                 <div>
-                    <p class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold">Reservation ID</p>
-                    <p class="font-headline-md text-headline-md text-primary font-bold">#{{ reservation_id|default:reservation.id|default:"---" }}</p>
+                    <p class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold">Booking reference</p>
+                    <p class="font-headline-md text-headline-md text-primary font-bold font-mono tracking-wide">{{ reservation.reference|default:"---" }}</p>
                 </div>
             </div>
             {% if reservation %}
@@ -89,8 +89,8 @@
         <!-- Payment Summary -->
         <div class="bg-surface-container rounded-xl p-4 space-y-2">
             <div class="flex items-center justify-between">
-                <span class="text-sm text-on-surface-variant">Invoice ID</span>
-                <span class="text-sm font-mono font-medium text-on-surface">#{{ invoice.id|default:invoice_id|default:"---" }}</span>
+                <span class="text-sm text-on-surface-variant">Invoice</span>
+                <span class="text-sm font-mono font-medium text-on-surface">{{ invoice.number|default:"---" }}</span>
             </div>
             <div class="flex items-center justify-between">
                 <span class="text-sm text-on-surface-variant">Total Paid</span>

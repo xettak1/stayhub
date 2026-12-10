@@ -43,7 +43,7 @@
     </div>
     <div class="sm:text-right">
       <p class="text-xs uppercase text-on-surface-variant">For</p>
-      <p>Reservation #{{ reservation.pk }} · Invoice #{{ invoice.pk }}</p>
+      <p>Booking {{ reservation.reference }} · {{ invoice.number }}</p>
       <p>{% for r in rooms %}Room {{ r.room_number }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
       <p>{{ reservation.check_in|date:"j M Y" }} – {{ reservation.check_out|date:"j M Y" }}</p>
     </div>

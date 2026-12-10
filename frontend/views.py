@@ -970,6 +970,14 @@ def reservation_status(request, reservation_id):
     return JsonResponse({"id": reservation.pk, "status": reservation.status})
 
 
+def _paid_reservation(request, reservations):
+    """The booking named by ?paid=<id> after a payment, if it is one this person may see."""
+    try:
+        return reservations.filter(pk=int(request.GET.get("paid", ""))).first()
+    except (TypeError, ValueError):
+        return None
+
+
 @login_required(login_url="signin")
 def my_bookings(request):
     """The signed-in guest's list of reservations (their "Bookings" tab).
@@ -998,6 +1006,7 @@ def my_bookings(request):
     return render(request, "frontend/my_bookings.html", {
         "guest": guest,
         "reservations": reservations,
+        "paid_reservation": _paid_reservation(request, reservations),
         "display_name": display_name,
     })
 
@@ -1105,7 +1114,7 @@ def api_guest_cancel_booking(request):
         terms = lifecycle.cancel_by_guest(reservation)
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
-    return JsonResponse({"detail": f"Booking #{reservation.pk} is cancelled. {_refund_words(terms)}"})
+    return JsonResponse({"detail": f"Booking {reservation.reference} is cancelled. {_refund_words(terms)}"})
 
 
 def _refund_words(terms):
@@ -1297,11 +1306,24 @@ def staff_reservations(request):
     )
     if status_filter:
         reservation_qs = reservation_qs.filter(status__iexact=status_filter)
+    query = (request.GET.get("q") or "").strip()
+    if query:
+        # A booking reference however it was typed ("sh4k7q9mxt"), or the guest's name, email or phone.
+        from django.db.models import Q
+
+        from apps.reservations.models import normalise_reference
+
+        match = Q(guest__guest_name__icontains=query) | Q(guest__guest_email__icontains=query) | Q(guest__guest_phone__icontains=query)
+        if normalise_reference(query):
+            match |= Q(reference=normalise_reference(query))
+        reservation_qs = reservation_qs.filter(match)
     reservations = reservation_qs.order_by("-booking_date")[:100]
 
     return render(request, "frontend/staff_reservations.html", {
         "active": "bookings",
         "reservations": reservations,
+        "query": query,
+        "paid_reservation": _paid_reservation(request, reservation_qs),
         "status_filter": status_filter,
         "status_choices": Reservation.ReservationStatus.choices,
     })
@@ -1936,13 +1958,13 @@ def staff_cancel_reservation(request):
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     if no_show:
-        return JsonResponse({"detail": f"Reservation #{reservation.pk} marked as a no-show."})
+        return JsonResponse({"detail": f"Reservation {reservation.reference} marked as a no-show."})
     from apps.billing import ledger, refunds
 
     invoice = Invoice.objects.filter(reservation=reservation).first()
     owed = ledger.credit_due(invoice) if invoice else 0
-    sent = refunds.auto_refund(invoice, f"Booking #{reservation.pk} cancelled", actor=request.user) if owed else 0
-    detail = f"Reservation #{reservation.pk} cancelled."
+    sent = refunds.auto_refund(invoice, f"Booking {reservation.reference} cancelled", actor=request.user) if owed else 0
+    detail = f"Reservation {reservation.reference} cancelled."
     if terms and terms.keep and not waive:
         detail += f" Late cancellation: the hotel keeps GH₵{terms.keep:,.2f}."
     if owed:
@@ -1951,12 +1973,12 @@ def staff_cancel_reservation(request):
             detail += f" Accounts must refund GH₵{owed - sent:,.2f}."
             from apps.notifications.alerts import notify_hotel
 
-            notify_hotel(reservation.hotel_id, f"Booking #{reservation.pk} was cancelled: refund the guest "
+            notify_hotel(reservation.hotel_id, f"Booking {reservation.reference} was cancelled: refund the guest "
                                                f"GH₵{owed - sent:,.2f}.", roles=("accountant",),
                          link=reverse("accountant_dashboard"))
     from apps.notifications.alerts import notify_guest
 
-    notify_guest(reservation.guest, f"The hotel cancelled booking #{reservation.pk}." + (
+    notify_guest(reservation.guest, f"The hotel cancelled booking {reservation.reference}." + (
         f" GH₵{sent:,.2f} is on its way back to the card or mobile money you paid with." if sent else
         f" You'll be refunded GH₵{owed:,.2f}." if owed else ""), link=reverse("reservation_detail", args=[reservation.pk]))
     return JsonResponse({"detail": detail})
@@ -2088,7 +2110,7 @@ def staff_assign_room(request):
         lifecycle.assign_room(reservation, room)
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
-    return JsonResponse({"detail": f"Room {room.room_number} assigned to reservation #{reservation.id}."})
+    return JsonResponse({"detail": f"Room {room.room_number} assigned to reservation {reservation.reference}."})
 
 
 @require_http_methods(["GET"])
@@ -2184,4 +2206,4 @@ def staff_record_payment(request):
         booking_payments.record_desk_payment(invoice, amount, method, actor=request.user)
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
-    return JsonResponse({"detail": f"GH₵{amount} recorded for Invoice #{invoice.pk}."})
+    return JsonResponse({"detail": f"GH₵{amount} recorded for Invoice {invoice.number}."})

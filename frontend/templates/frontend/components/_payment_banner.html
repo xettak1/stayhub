@@ -5,10 +5,10 @@
   <div>
     {% if request.GET.conflict %}
     <p class="font-semibold text-on-surface">Payment received, but the room was taken</p>
-    <p class="text-sm text-on-surface-variant">Booking #{{ request.GET.paid }} was paid after its hold ran out and someone else booked the room. The hotel will contact you about a refund or another room.</p>
+    <p class="text-sm text-on-surface-variant">Booking {{ paid_reservation.reference|default:"" }} was paid after its hold ran out and someone else booked the room. The hotel will contact you about a refund or another room.</p>
     {% else %}
     <p class="font-semibold text-on-surface">Payment received</p>
-    <p class="text-sm text-on-surface-variant">Booking #{{ request.GET.paid }} is paid. You'll find it below.</p>
+    <p class="text-sm text-on-surface-variant">Booking {{ paid_reservation.reference|default:"" }} is paid. You'll find it below.</p>
     {% endif %}
   </div>
 </div>
