@@ -212,7 +212,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 # On serverless hosts (Vercel) there is no collectstatic step at runtime,
 # so WhiteNoise serves files straight from STATICFILES_DIRS.
 # How long browsers and Vercel's CDN keep static files (see config/static_headers.py).
-WHITENOISE_ADD_HEADERS_FUNCTION = "config.static_headers.add_headers"
+from config.static_headers import add_headers as WHITENOISE_ADD_HEADERS_FUNCTION  # noqa: E402  (must be the function itself)
 WHITENOISE_USE_FINDERS = config("WHITENOISE_USE_FINDERS", default=bool(config("VERCEL", default="")), cast=bool)
 
 STORAGES = {
