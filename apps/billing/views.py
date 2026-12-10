@@ -3,7 +3,7 @@ import hmac
 import json
 import logging
 from decimal import Decimal
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import requests
 from django.conf import settings
@@ -44,6 +44,33 @@ def _local_ghana_phone(value):
 MOBILE_MONEY_PROVIDERS = {"mtn": "MTN Mobile Money", "vodafone": "Vodafone Cash", "atl": "AirtelTigo Money"}
 
 
+# Domains that can never receive mail, so Paystack refuses them.
+RESERVED_EMAIL_SUFFIXES = (".test", ".example", ".invalid", ".localhost", ".local")
+RESERVED_EMAIL_DOMAINS = ("example.com", "example.net", "example.org")
+
+
+def _is_reserved_email(email):
+	domain = (email or "").rsplit("@", 1)[-1].strip().lower()
+	return domain.endswith(RESERVED_EMAIL_SUFFIXES) or domain in RESERVED_EMAIL_DOMAINS
+
+
+def _paystack_email(guest_email, request):
+	"""The email to send Paystack: the guest's own unless its domain is reserved."""
+	if not _is_reserved_email(guest_email):
+		return guest_email
+	if settings.PAYSTACK_FALLBACK_EMAIL:
+		return settings.PAYSTACK_FALLBACK_EMAIL
+	for host in (urlparse(settings.BASE_URL).hostname, request.get_host().split(":")[0]):
+		host = (host or "").lower().removeprefix("www.")
+		if "." in host and not _is_reserved_email(f"x@{host}"):
+			return f"payments@{host}"
+	return guest_email
+
+
+class PaystackRejected(ValueError):
+	"""Paystack answered, but refused the request."""
+
+
 def _initialize_paystack_transaction(invoice, request, callback_url_name="booking", channels=None, mobile_money=None):
 	if not settings.PAYSTACK_SECRET_KEY:
 		raise ValueError("PAYSTACK_SECRET_KEY is not configured")
@@ -51,7 +78,7 @@ def _initialize_paystack_transaction(invoice, request, callback_url_name="bookin
 	guest = invoice.reservation.guest
 	amount_kobo = int(Decimal(invoice.balance_due) * 100)
 	payload = {
-		"email": guest.guest_email,
+		"email": _paystack_email(guest.guest_email, request),
 		"amount": str(amount_kobo),
 		"currency": "GHS",
 		"reference": booking_payments.new_reference(invoice),
@@ -78,12 +105,12 @@ def _initialize_paystack_transaction(invoice, request, callback_url_name="bookin
 		timeout=20,
 	)
 	if not response.ok:
-		raise ValueError(
+		raise PaystackRejected(
 			f"Paystack API returned {response.status_code}: {response.text}"
 		)
 	data = response.json()
 	if not data.get("status"):
-		raise ValueError(data.get("message") or "Paystack initialization failed")
+		raise PaystackRejected(data.get("message") or "Paystack initialization failed")
 	return data["data"]
 
 
@@ -219,7 +246,12 @@ def create_paystack_checkout(request):
 			channels=channels,
 			mobile_money=mobile_money,
 		)
-	except (ValueError, requests.RequestException, OSError) as exc:
+	except PaystackRejected:
+		logger.exception("Paystack refused the payment for invoice %s", invoice.id)
+		return JsonResponse({
+			"detail": "The payment provider couldn't start this payment. Please try again, or contact the hotel if it keeps happening.",
+		}, status=502)
+	except (ValueError, requests.RequestException, OSError):
 		logger.exception("Unable to initialize Paystack payment for invoice %s", invoice.id)
 		error_message = "Payment gateway is currently unavailable. Please check your internet connection and try again."
 		return JsonResponse({"detail": error_message}, status=503)

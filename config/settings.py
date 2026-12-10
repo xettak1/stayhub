@@ -302,6 +302,10 @@ PAYSTACK_SECRET_KEY = config("PAYSTACK_SECRET_KEY", default="")
 PAYSTACK_PUBLIC_KEY = config("PAYSTACK_PUBLIC_KEY", default="")
 PAYSTACK_RETURN_URL = config("PAYSTACK_RETURN_URL", default=f"{BASE_URL}/booking/")
 PAYSTACK_WEBHOOK_URL = config("PAYSTACK_WEBHOOK_URL", default=f"{BASE_URL}/api/billing/paystack/webhook/")
+# Paystack rejects addresses on reserved domains such as the demo guest's
+# "@stayhub.test". Checkout sends this address instead for those guests; when
+# empty it becomes payments@<site domain>.
+PAYSTACK_FALLBACK_EMAIL = config("PAYSTACK_FALLBACK_EMAIL", default="").strip()
 DELIVERED_URL = BASE_URL  # deprecated alias, keep for compatibility
 
 # Development mail is printed to the terminal.  Set EMAIL_BACKEND to Django's

@@ -77,6 +77,34 @@ class PaystackBillingTests(TestCase):
 		self.assertNotIn("channels", sent_payload)
 		self.assertIn("/booking/", sent_payload["callback_url"])
 
+	@override_settings(PAYSTACK_SECRET_KEY="test-secret", BASE_URL="https://www.stayhub.eantow-dev.me", PAYSTACK_FALLBACK_EMAIL="")
+	def test_reserved_guest_email_is_replaced_for_paystack(self):
+		guest = self.invoice.reservation.guest
+		guest.guest_email = "demo.guest@stayhub.test"
+		guest.save()
+		mock_response = Mock(ok=True)
+		mock_response.json.return_value = {"status": True, "data": {"authorization_url": "https://x", "reference": "r"}}
+		with patch("apps.billing.views.requests.post", return_value=mock_response) as mock_post:
+			response = self.client.post(
+				reverse("paystack_checkout"),
+				data=json.dumps({"invoice_id": self.invoice.id}),
+				content_type="application/json",
+			)
+		self.assertEqual(response.status_code, 201)
+		self.assertEqual(mock_post.call_args.kwargs["json"]["email"], "payments@stayhub.eantow-dev.me")
+
+	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
+	def test_paystack_refusal_is_not_reported_as_a_connection_problem(self):
+		mock_response = Mock(ok=False, status_code=400, text='{"message":"Invalid Email Address Passed"}')
+		with patch("apps.billing.views.requests.post", return_value=mock_response):
+			response = self.client.post(
+				reverse("paystack_checkout"),
+				data=json.dumps({"invoice_id": self.invoice.id}),
+				content_type="application/json",
+			)
+		self.assertEqual(response.status_code, 502)
+		self.assertNotIn("internet connection", response.json()["detail"])
+
 	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
 	def test_paystack_webhook_records_successful_payment(self):
 		payload = {
