@@ -1,0 +1,247 @@
+{% extends "frontend/base.html" %}
+{% load static humanize %}
+{% block title %}StayHub | My Stay{% endblock %}
+{% block body_class %}bg-background text-on-surface pb-24{% endblock %}
+{% block content %}
+<header class="fixed top-0 w-full z-50 bg-surface/80 backdrop-blur-md shadow-sm">
+  <div class="flex items-center justify-between px-margin-mobile h-16 w-full max-w-screen-xl mx-auto">
+    <div class="flex items-center gap-3 min-w-0">
+      <a href="{% url 'guest_home' %}" class="btn btn-icon btn-ghost" aria-label="Back"><span class="material-symbols-outlined">arrow_back</span></a>
+      <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold tracking-tight truncate">My Stay</h1>
+    </div>
+    <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out"><span class="material-symbols-outlined">logout</span></a>
+  </div>
+</header>
+
+<main class="pt-24 pb-8 px-margin-mobile max-w-3xl mx-auto">
+{% if not reservation %}
+  <section class="card card-body text-center py-12">
+    <span class="material-symbols-outlined text-5xl text-primary">hotel</span>
+    <h2 class="font-headline-md text-headline-md font-bold mt-3">You're not checked in right now</h2>
+    <p class="text-on-surface-variant mt-2 max-w-md mx-auto">Once the front desk checks you in, this page shows your room, room service, a way to report problems, and your bill.</p>
+    <a href="{% url 'my_bookings' %}" class="btn btn-primary mt-6 inline-flex"><span class="material-symbols-outlined">calendar_today</span> My bookings</a>
+  </section>
+{% else %}
+
+  <!-- Your room -->
+  <section class="card overflow-hidden mb-5">
+    {% with first=rooms.0 %}
+    {% if first and first.image %}<img src="{% static first.image %}" alt="Room {{ first.room_number }}" class="w-full h-48 sm:h-64 object-cover">{% endif %}
+    {% endwith %}
+    <div class="p-5">
+      <p class="text-xs uppercase tracking-wider text-on-surface-variant">{{ hotel.hotel_name }}</p>
+      <h2 class="font-headline-lg-mobile text-headline-lg-mobile font-bold text-on-surface mt-1">
+        {% for room in rooms %}Room {{ room.room_number }}{% if not forloop.last %} & {% endif %}{% endfor %}
+      </h2>
+      <p class="text-on-surface-variant">{% for room, rate in room_rates %}{{ room.room_type.type_name|default:"Room" }} · GH₵{{ rate|floatformat:2|intcomma }}/night{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+      <div class="grid grid-cols-3 gap-3 mt-4 text-center">
+        <div class="rounded-xl bg-surface-container p-3"><p class="text-[11px] uppercase text-on-surface-variant">Arrived</p><p class="font-semibold">{{ arrival|date:"D j M" }}</p></div>
+        <div class="rounded-xl bg-surface-container p-3"><p class="text-[11px] uppercase text-on-surface-variant">Check-out</p><p class="font-semibold">{{ departure|date:"D j M" }}</p></div>
+        <div class="rounded-xl bg-surface-container p-3"><p class="text-[11px] uppercase text-on-surface-variant">Nights left</p><p class="font-semibold">{% if leaving_today %}Leaving today{% else %}{{ nights_left }}{% endif %}</p></div>
+      </div>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <a href="tel:{{ hotel.hotel_phone }}" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">call</span> Front desk</a>
+        <a href="#room-service" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">room_service</span> Room service</a>
+        <a href="#complaints" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">report</span> Report a problem</a>
+        <a href="#leave-early" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">event_busy</span> Leave early</a>
+        {% if invoice %}<a href="{% url 'invoice_folio' invoice_id=invoice.pk %}" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">receipt_long</span> My bill</a>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <!-- Bill at a glance -->
+  {% if invoice %}
+  <section class="card card-body mb-5">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <h3 class="font-headline-md text-headline-md font-bold text-primary">Your bill</h3>
+      <a href="{% url 'invoice_folio' invoice_id=invoice.pk %}" class="text-sm text-primary font-semibold">See every item →</a>
+    </div>
+    <div class="grid grid-cols-3 gap-3 mt-3 text-sm">
+      <div><p class="text-on-surface-variant text-xs">Total so far</p><p class="font-bold text-base sm:text-lg">GH₵{{ invoice.total_amount|floatformat:2|intcomma }}</p></div>
+      <div><p class="text-on-surface-variant text-xs">Paid</p><p class="font-bold text-base sm:text-lg">GH₵{{ paid|floatformat:2|intcomma }}</p></div>
+      <div>{% if credit %}<p class="text-on-surface-variant text-xs">We owe you</p><p class="font-bold text-base sm:text-lg text-green-700">GH₵{{ credit|floatformat:2|intcomma }}</p>
+           {% else %}<p class="text-on-surface-variant text-xs">To pay at check-out</p><p class="font-bold text-base sm:text-lg {% if invoice.balance_due > 0 %}text-error{% endif %}">GH₵{{ invoice.balance_due|floatformat:2|intcomma }}</p>{% endif %}</div>
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Room service -->
+  <section id="room-service" class="card card-body mb-5 scroll-mt-20">
+    <h3 class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-2"><span class="material-symbols-outlined">room_service</span> Room service</h3>
+    <p class="text-sm text-on-surface-variant mb-3">Order to your room. It's added to your bill (plus 12% VAT) and paid with everything else at check-out.</p>
+    {% regroup menu by category as groups %}
+    {% for group in groups %}
+      <p class="text-xs uppercase tracking-wider text-on-surface-variant mt-4 mb-1">{{ group.grouper|default:"Other" }}</p>
+      <div class="divide-y divide-outline-variant/15">
+      {% for item in group.list %}
+        <div class="py-3 flex items-center gap-2 sm:gap-3">
+          <div class="flex-1 min-w-0"><p class="font-medium">{{ item.service_name }}</p><p class="text-xs text-on-surface-variant">{% if item.price %}GH₵{{ item.price|floatformat:2|intcomma }}{% else %}Free{% endif %}</p></div>
+          <input type="number" min="1" max="20" value="1" class="input h-10 text-center shrink-0" style="width:4rem" aria-label="How many {{ item.service_name }}" data-qty="{{ item.pk }}">
+          <button class="btn btn-primary btn-sm" data-order="{{ item.pk }}" data-name="{{ item.service_name }}">Order</button>
+        </div>
+      {% endfor %}
+      </div>
+    {% empty %}
+      <p class="text-sm text-on-surface-variant">This hotel hasn't put its menu online yet. Call the front desk to order.</p>
+    {% endfor %}
+    {% if menu %}<input id="order-note" class="input mt-3" maxlength="200" placeholder="Anything we should know? e.g. no ice, deliver after 8pm">{% endif %}
+
+    {% if my_orders %}
+    <p class="text-xs uppercase tracking-wider text-on-surface-variant mt-6 mb-1">Your orders</p>
+    <div class="divide-y divide-outline-variant/15">
+      {% for o in my_orders %}
+      <div class="py-2 flex items-center justify-between gap-3 text-sm">
+        <div class="min-w-0"><p class="font-medium">{{ o.service.service_name }} × {{ o.quantity }}</p><p class="text-xs text-on-surface-variant">{{ o.request_time|naturaltime }}{% if o.note %} · {{ o.note }}{% endif %}</p></div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="badge {% if o.status == 'Completed' %}badge-success{% elif o.status == 'Cancelled' %}badge-error{% elif o.status == 'In_Progress' %}badge-primary{% else %}badge-warning{% endif %}">{% if o.status == 'Completed' %}Delivered{% else %}{{ o.get_status_display }}{% endif %}</span>
+          {% if o.status == 'Pending' %}<button class="btn btn-ghost btn-sm" data-cancel-order="{{ o.pk }}">Cancel</button>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- Complaints -->
+  <section id="complaints" class="card card-body mb-5 scroll-mt-20">
+    <h3 class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-2"><span class="material-symbols-outlined">report</span> Report a problem</h3>
+    <p class="text-sm text-on-surface-variant mb-3">Something not right? Tell us here. The front desk and the manager see it straight away and reply on this page.</p>
+    <label class="label" for="complaint-category">What is it about?</label>
+    <select id="complaint-category" class="select mb-3">
+      {% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+    </select>
+    <label class="label" for="complaint-text">What's wrong?</label>
+    <textarea id="complaint-text" class="input min-h-[96px] py-2" maxlength="2000" placeholder="e.g. The air conditioning in my room is not cooling."></textarea>
+    <label class="flex items-center gap-2 mt-3 text-sm"><input type="checkbox" id="complaint-urgent" class="h-4 w-4"> It's urgent (safety, no water, can't get in)</label>
+    <button id="complaint-send" class="btn btn-primary mt-4"><span class="material-symbols-outlined text-base">send</span> Send to the front desk</button>
+
+    {% for c in complaints %}
+    {% if forloop.first %}<p class="text-xs uppercase tracking-wider text-on-surface-variant mt-6 mb-1">Your reports</p>{% endif %}
+    <div class="rounded-xl border border-outline-variant/30 p-3 mt-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <p class="font-medium text-sm">{{ c.get_category_display }}{% if c.urgent %} · <span class="text-error">urgent</span>{% endif %}</p>
+        <span class="badge {% if c.status == 'resolved' %}badge-success{% elif c.status == 'in_progress' %}badge-primary{% else %}badge-warning{% endif %}">{{ c.get_status_display }}</span>
+      </div>
+      <p class="text-sm mt-1">{{ c.description }}</p>
+      <p class="text-xs text-on-surface-variant mt-1">Sent {{ c.created_at|naturaltime }}</p>
+      {% if c.response %}<div class="mt-2 rounded-lg bg-primary/5 p-2 text-sm"><span class="font-semibold text-primary">Hotel:</span> {{ c.response }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+
+  <!-- Leaving early -->
+  <section id="leave-early" class="card card-body mb-5 scroll-mt-20">
+    <h3 class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-2"><span class="material-symbols-outlined">event_busy</span> Leaving early?</h3>
+    {% if pending_departure %}
+      <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 mt-2 text-sm text-amber-900">
+        You asked to leave on <strong>{{ pending_departure.new_departure|date:"l j F" }}</strong>. The front desk will confirm it and adjust your bill.
+      </div>
+      <button class="btn btn-outline btn-sm mt-3" id="departure-withdraw">Withdraw my request</button>
+    {% else %}
+      <p class="text-sm text-on-surface-variant">Tell us the day you want to leave and we'll adjust your bill.</p>
+      <ul class="text-xs text-on-surface-variant list-disc pl-5 mt-2 space-y-1">
+        <li>The nights you don't use come off your bill.</li>
+        {% if fee_nights %}<li>Like most hotels, we charge an early-departure fee of {{ fee_nights }} night{{ fee_nights|pluralize }} at your room rate (plus VAT). The front desk can waive it for emergencies.</li>{% endif %}
+        <li>If you've paid more than the new total, we refund the difference.</li>
+      </ul>
+      {% if leaving_today %}
+      <p class="text-sm mt-3">Your stay already ends today.</p>
+      {% else %}
+      <div class="grid sm:grid-cols-2 gap-3 mt-4">
+        <div><label class="label" for="departure-date">New check-out day</label>
+          <input type="date" id="departure-date" class="input" min="{{ today|date:'Y-m-d' }}" value="{{ today|date:'Y-m-d' }}"></div>
+        <div><label class="label" for="departure-reason">Reason (optional)</label>
+          <input id="departure-reason" class="input" maxlength="200" placeholder="e.g. change of plans"></div>
+      </div>
+      <div id="departure-quote" class="mt-3 text-sm rounded-xl bg-surface-container p-3 hidden"></div>
+      <button class="btn btn-primary mt-4" id="departure-send"><span class="material-symbols-outlined text-base">send</span> Tell the front desk</button>
+      {% endif %}
+    {% endif %}
+    {% for d in departures %}
+      <p class="text-xs text-on-surface-variant mt-3">{{ d.decided_at|date:"j M" }}: leaving on {{ d.new_departure|date:"j M" }} — <strong>{{ d.get_status_display }}</strong>{% if d.staff_note %} · "{{ d.staff_note }}"{% endif %}{% if d.status == 'approved' %} · {{ d.unused_nights }} night{{ d.unused_nights|pluralize }} credited{% if d.fee_waived %}, fee waived{% elif d.fee_charged %}, fee GH₵{{ d.fee_charged|floatformat:2 }}{% endif %}{% endif %}</p>
+    {% endfor %}
+  </section>
+{% endif %}
+</main>
+
+{% include "frontend/components/_guest_nav.html" %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if reservation %}
+<script>
+(function () {
+  var RID = {{ reservation.pk }};
+  function post(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': StayHub.getCookie('csrftoken') },
+      body: JSON.stringify(Object.assign({ reservation_id: RID }, payload))
+    }).then(function (r) {
+      return StayHub.readJSON(r).then(function (d) { if (!r.ok) throw new Error(d.detail || 'That did not work.'); return d; });
+    });
+  }
+  function done(d) { StayHub.Toast.success(d.detail); setTimeout(function () { location.reload(); }, 900); }
+  function fail(btn) { return function (e) { StayHub.Toast.error(e.message); if (btn) btn.disabled = false; }; }
+
+  document.querySelectorAll('[data-order]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-order');
+      var qty = document.querySelector('[data-qty="' + id + '"]').value;
+      var note = document.getElementById('order-note');
+      btn.disabled = true;
+      post('{% url "api_stay_order" %}', { service_id: id, quantity: qty, note: note ? note.value : '' }).then(done).catch(fail(btn));
+    });
+  });
+  document.querySelectorAll('[data-cancel-order]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      post('{% url "api_stay_order_cancel" %}', { order_id: btn.getAttribute('data-cancel-order') }).then(done).catch(fail(btn));
+    });
+  });
+
+  var send = document.getElementById('complaint-send');
+  send.addEventListener('click', function () {
+    send.disabled = true;
+    post('{% url "api_stay_complaint" %}', {
+      category: document.getElementById('complaint-category').value,
+      description: document.getElementById('complaint-text').value,
+      urgent: document.getElementById('complaint-urgent').checked
+    }).then(done).catch(fail(send));
+  });
+
+  var withdraw = document.getElementById('departure-withdraw');
+  if (withdraw) withdraw.addEventListener('click', function () {
+    withdraw.disabled = true;
+    post('{% url "api_stay_departure" %}', { withdraw: true }).then(done).catch(fail(withdraw));
+  });
+
+  var dateInput = document.getElementById('departure-date');
+  var quoteBox = document.getElementById('departure-quote');
+  function showQuote() {
+    if (!dateInput) return;
+    fetch('{% url "api_stay_departure_quote" %}?reservation=' + RID + '&date=' + encodeURIComponent(dateInput.value))
+      .then(function (r) { return StayHub.readJSON(r).then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        quoteBox.classList.remove('hidden');
+        if (!res.ok) { quoteBox.textContent = res.d.detail; return; }
+        var d = res.d;
+        quoteBox.innerHTML =
+          '<p><strong>' + d.unused_nights + '</strong> unused night' + (d.unused_nights == 1 ? '' : 's') + ' taken off: −GH₵' + d.nights_credit + '</p>' +
+          '<p>Early-departure fee (incl. VAT): +GH₵' + d.fee + '</p>' +
+          '<p class="mt-1">New total GH₵' + d.new_total + ' · you\'ve paid GH₵' + d.paid + '</p>' +
+          (Number(d.refund.replace(/,/g, '')) > 0 ? '<p class="font-semibold text-green-700 mt-1">We would refund you GH₵' + d.refund + '</p>'
+                                                  : '<p class="font-semibold mt-1">Left to pay: GH₵' + d.to_pay + '</p>') +
+          '<p class="text-xs text-on-surface-variant mt-1">The front desk confirms the final amounts.</p>';
+      });
+  }
+  if (dateInput) { dateInput.addEventListener('change', showQuote); showQuote(); }
+  var depart = document.getElementById('departure-send');
+  if (depart) depart.addEventListener('click', function () {
+    depart.disabled = true;
+    post('{% url "api_stay_departure" %}', { date: dateInput.value, reason: document.getElementById('departure-reason').value }).then(done).catch(fail(depart));
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

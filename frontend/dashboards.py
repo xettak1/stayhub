@@ -182,7 +182,14 @@ def manager_context(request):
         "rating_count": feedback.count(),
         "recent_feedback": feedback.order_by("-date")[:4],
         "alerts": unread_alerts(user),
+        "guest_requests": _guest_requests(user),
     }
+
+
+def _guest_requests(user):
+    from .stay_views import guest_request_counts
+
+    return guest_request_counts(user) if roles.can(user, roles.GUEST_CARE) else None
 
 
 # ── Receptionist ────────────────────────────────────────────────
@@ -216,6 +223,7 @@ def receptionist_context(request):
                      .select_related("guest").order_by("check_in")[:10]),
         "awaiting_payment": (reservations.filter(status=S.PENDING, check_in__date__gte=today)
                              .select_related("guest", "invoice").order_by("check_in")[:8]),
+        "guest_requests": _guest_requests(user),
     }
 
 
@@ -230,8 +238,18 @@ def accountant_context(request):
     method_totals = (payments.filter(status=Payment.PaymentStatus.SUCCESS, payment_date__date__gte=month_start)
                      .values("method").annotate(total=Sum("amount"), n=Count("pk")).order_by("-total"))
     labels = dict(Payment.PaymentMethod.choices)
+    from apps.billing import reports
+    from .finance_views import refunds_owed
+
+    hotel_ids = None if is_global_user(user) else ([user.hotel_id] if user.hotel_id else [])
+    statement = reports.income_statement(month_start, reports.month_end(today), hotel_ids)
     return {
         "active": "finance",
+        "statement": statement,
+        "series": reports.monthly_series(6, hotel_ids),
+        "method_mix": reports.payment_methods(month_start, today, hotel_ids),
+        "expense_mix": reports.expense_breakdown(month_start, today, hotel_ids),
+        "refunds_owed": refunds_owed(hotel_ids, limit=10),
         "collected_today": collected(payments, today),
         "collected_month": collected(payments, month_start),
         "outstanding_total": outstanding(invoices),

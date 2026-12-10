@@ -673,10 +673,15 @@ def guest_home(request):
     hotels = _hotel_cards()
     # Feature the best-rated stays first, then those with the most rooms.
     featured = sorted(hotels, key=lambda h: (h["rating"] or 0, h["room_count"]), reverse=True)[:3]
+    from .stay_views import current_stay, guest_of, stay_summary
+
+    reservation = current_stay(guest_of(request))
     return render(request, "frontend/guest_home.html", {
         "display_name": name,
         "featured_hotels": featured,
         "hotel_total": len(hotels),
+        "current_stay": reservation,
+        "stay": stay_summary(reservation) if reservation else None,
     })
 
 
@@ -1042,6 +1047,13 @@ def reservation_detail(request, reservation_id):
             .exclude(pk__in=assigned_room_ids)
             .order_by("room_number")[:50]
         )
+    # Moving a guest between rooms: front desk and managers.
+    from .stay_views import move_options
+
+    can_move_rooms = is_staff and roles.can(request.user, roles.MOVE_ROOMS)
+    options, move_nights = [], 0
+    if can_move_rooms:
+        _, options, move_nights = move_options(reservation)
     return render(request, "frontend/reservation_detail.html", {
         "reservation": reservation,
         "invoice": invoice,
@@ -1051,6 +1063,10 @@ def reservation_detail(request, reservation_id):
         "is_staff": is_staff and request.user.is_authenticated,
         "can_manage_operations": can_manage_operations,
         "available_assignable_rooms": available_assignable_rooms,
+        "can_move_rooms": can_move_rooms,
+        "move_options": options,
+        "move_nights": move_nights,
+        "room_moves": reservation.room_moves.select_related("from_room", "to_room", "moved_by"),
     })
 
 
@@ -1901,7 +1917,7 @@ def staff_record_payment(request):
 
     method = (payload.get("method") or "").strip()
     try:
-        booking_payments.record_desk_payment(invoice, amount, method)
+        booking_payments.record_desk_payment(invoice, amount, method, actor=request.user)
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"GH₵{amount} recorded for Invoice #{invoice.pk}."})

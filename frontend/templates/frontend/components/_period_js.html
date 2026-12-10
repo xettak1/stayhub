@@ -1,0 +1,10 @@
+<script>
+// Picking dates by hand switches the period to "Custom dates".
+(function () {
+  var period = document.getElementById('period');
+  ['start', 'end'].forEach(function (id) {
+    var input = document.getElementById(id);
+    if (input && period) input.addEventListener('change', function () { period.value = 'custom'; });
+  });
+})();
+</script>

@@ -15,6 +15,19 @@
       <span class="material-symbols-outlined">calendar_today</span><span class="text-[10px] font-semibold">Bookings</span>
     </a>
     {% endif %}
+    {% if "guest_care" in duties and "manage_hotels" not in duties %}
+    <a href="{% url 'staff_guest_requests' %}" class="flex flex-col items-center gap-0.5 {% if here == 'staff_guest_requests' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">support_agent</span><span class="text-[10px] font-semibold">Requests</span>
+    </a>
+    {% endif %}
+    {% if staff_home == "accountant_dashboard" %}
+    <a href="{% url 'income_statement' %}" class="flex flex-col items-center gap-0.5 {% if here == 'income_statement' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">query_stats</span><span class="text-[10px] font-semibold">Statement</span>
+    </a>
+    <a href="{% url 'expenses' %}" class="flex flex-col items-center gap-0.5 {% if here == 'expenses' %}text-primary{% else %}text-on-surface-variant{% endif %}">
+      <span class="material-symbols-outlined">payments</span><span class="text-[10px] font-semibold">Expenses</span>
+    </a>
+    {% endif %}
     {% if "view_finance" in duties and staff_home != "accountant_dashboard" %}
     <a href="{% url 'accountant_dashboard' %}" class="flex flex-col items-center gap-0.5 {% if here == 'accountant_dashboard' %}text-primary{% else %}text-on-surface-variant{% endif %}">
       <span class="material-symbols-outlined">receipt_long</span><span class="text-[10px] font-semibold">Finance</span>

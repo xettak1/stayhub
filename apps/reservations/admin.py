@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 
 from .booking import BookingError, lifecycle
-from .models import Reservation, RoomReservation
+from .models import EarlyDeparture, RoomMove, Reservation, RoomReservation
 
 
 class RoomReservationInline(admin.TabularInline):
@@ -58,3 +58,15 @@ class ReservationAdmin(admin.ModelAdmin):
     actions = (cancel_reservations, mark_no_show, check_in, check_out)
     # Status and actual times change only through the booking rules (actions above).
     readonly_fields = ("status", "actual_check_in", "actual_check_out", "booking_date")
+
+
+@admin.register(RoomMove)
+class RoomMoveAdmin(admin.ModelAdmin):
+    list_display = ("moved_at", "resv", "from_room", "to_room", "reason", "nights_affected", "rate_difference", "moved_by")
+    list_filter = ("reason",)
+
+
+@admin.register(EarlyDeparture)
+class EarlyDepartureAdmin(admin.ModelAdmin):
+    list_display = ("requested_at", "resv", "new_departure", "status", "unused_nights", "fee_charged", "fee_waived", "handled_by")
+    list_filter = ("status", "fee_waived")

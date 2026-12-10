@@ -30,4 +30,15 @@ def stayhub_context(request):
         # and buttons only offer these, e.g. {% if "front_desk" in duties %}.
         "duties": roles.duties_of(user),
         "staff_home": roles.HOME_PAGES.get(roles.role_of(user), "guest_home"),
+        # Guests who are checked in get a "My stay" tab; templates call this
+        # lazily, so other pages pay nothing for it.
+        "guest_in_house": (lambda: _in_house(user)) if not roles.is_staff_member(user) else False,
     }
+
+
+def _in_house(user):
+    from apps.reservations.models import Reservation
+
+    return Reservation.objects.filter(
+        guest__guest_email__iexact=user.email or "", status=Reservation.ReservationStatus.CHECKED_IN,
+    ).exists()

@@ -351,5 +351,7 @@ DEMO_GUEST_PASSWORD = config("DEMO_GUEST_PASSWORD", default="StayHubDemo2026")
 # How long an unpaid (Pending) booking holds its room before the room
 # becomes bookable again. See apps/reservations/booking/availability.py.
 BOOKING_HOLD_MINUTES = config("BOOKING_HOLD_MINUTES", default=30, cast=int)
+# Early-departure fee, in nights at the room rate (plus VAT); the front desk can waive it.
+EARLY_DEPARTURE_FEE_NIGHTS = config("EARLY_DEPARTURE_FEE_NIGHTS", default=1, cast=int)
 
 

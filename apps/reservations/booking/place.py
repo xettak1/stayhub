@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from django.db import transaction
 
+from apps.billing import ledger
 from apps.billing.models import Invoice
 from apps.reservations.models import Reservation, RoomReservation
 from apps.rooms.models import Room
@@ -87,6 +88,7 @@ def place_booking(payload, actor=None):
             reservation=reservation,
             total_amount=pricing.quote(room, stay).total,
         )
+        ledger.open_folio(invoice, [room], stay)  # itemised: nights, fee, VAT (same total)
     return BookingResult(reservation, invoice, created=True)
 
 

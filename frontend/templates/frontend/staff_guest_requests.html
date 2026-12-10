@@ -1,0 +1,147 @@
+{% extends "frontend/base.html" %}
+{% load humanize %}
+{% block title %}StayHub | Guest Requests{% endblock %}
+{% block body_class %}bg-background text-on-surface pb-20{% endblock %}
+{% block content %}
+{% include "frontend/components/_staff_sidebar.html" %}
+{% include "frontend/components/_staff_topbar.html" with title="Guest Requests" subtitle="Complaints · Room service · Early departures" icon="support_agent" %}
+
+<main class="pt-20 pb-8 px-4 max-w-6xl mx-auto md:ml-[260px]">
+  <section class="mb-5">
+    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">What guests need now</h2>
+    <p class="text-on-surface-variant">Reply to every complaint, deliver orders, and confirm early departures. Guests see your replies on their stay page.</p>
+  </section>
+
+  <nav class="flex flex-wrap gap-2 mb-5" aria-label="Request types">
+    <a href="?tab=complaints" class="btn btn-sm {% if tab == 'complaints' %}btn-primary{% else %}btn-outline{% endif %}">Complaints{% if counts.complaints %} <span class="badge badge-error ml-1">{{ counts.complaints }}</span>{% endif %}</a>
+    <a href="?tab=orders" class="btn btn-sm {% if tab == 'orders' %}btn-primary{% else %}btn-outline{% endif %}">Room service{% if counts.orders %} <span class="badge badge-warning ml-1">{{ counts.orders }}</span>{% endif %}</a>
+    <a href="?tab=departures" class="btn btn-sm {% if tab == 'departures' %}btn-primary{% else %}btn-outline{% endif %}">Early departures{% if counts.departures %} <span class="badge badge-warning ml-1">{{ counts.departures }}</span>{% endif %}</a>
+  </nav>
+
+  {% if tab == 'orders' %}
+  <section class="card p-5 mb-6">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">To deliver</h3>
+    {% for o in orders_active %}
+    <div class="py-3 border-b border-outline-variant/15 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p class="font-medium">{{ o.service.service_name }} × {{ o.quantity }} <span class="text-xs text-on-surface-variant">· room {{ o.rooms|default:"?" }}</span></p>
+        <p class="text-xs text-on-surface-variant">{{ o.resv.guest.guest_name }} · {{ o.request_time|naturaltime }}{% if o.note %} · “{{ o.note }}”{% endif %}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% if o.status == 'Pending' %}<button class="btn btn-outline btn-sm" data-action="{% url 'staff_order_status' %}" data-payload='{"id": {{ o.pk }}, "status": "In_Progress"}'>Start</button>{% endif %}
+        <button class="btn btn-primary btn-sm" data-action="{% url 'staff_order_status' %}" data-payload='{"id": {{ o.pk }}, "status": "Completed"}'>Delivered</button>
+        <button class="btn btn-ghost btn-sm" data-action="{% url 'staff_order_status' %}" data-payload='{"id": {{ o.pk }}, "status": "Cancelled"}' data-confirm="Cancel this order and take it off the guest's bill?">Cancel</button>
+      </div>
+    </div>
+    {% empty %}<p class="text-sm text-on-surface-variant">No orders waiting.</p>{% endfor %}
+  </section>
+  <section class="card p-5">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Recent</h3>
+    {% for o in orders_done %}
+    <p class="text-sm py-1">{{ o.service.service_name }} × {{ o.quantity }} · {{ o.resv.guest.guest_name }} · <span class="text-on-surface-variant">{{ o.get_status_display }}, {{ o.request_time|date:"j M H:i" }}</span></p>
+    {% empty %}<p class="text-sm text-on-surface-variant">Nothing yet.</p>{% endfor %}
+  </section>
+
+  {% elif tab == 'departures' %}
+  <section class="card p-5 mb-6">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-1">Waiting for a decision</h3>
+    <p class="text-xs text-on-surface-variant mb-3">Approving shortens the stay, takes the unused nights off the bill and charges the early-departure fee ({{ fee_nights }} night{{ fee_nights|pluralize }} at the room rate + VAT) unless you waive it. Any overpayment shows as a refund for accounts.</p>
+    {% for d in departures_pending %}
+    <div class="rounded-xl border border-outline-variant/30 p-4 mb-3" data-departure="{{ d.pk }}">
+      <div class="flex flex-wrap justify-between gap-2">
+        <p class="font-medium">{{ d.resv.guest.guest_name }} · room {{ d.rooms }} <a class="text-xs text-primary" href="{% url 'reservation_detail' reservation_id=d.resv_id %}">#{{ d.resv_id }}</a></p>
+        <p class="text-sm">Leaving <strong>{{ d.new_departure|date:"D j M" }}</strong> instead of {{ d.original_check_out|date:"D j M" }}</p>
+      </div>
+      {% if d.reason %}<p class="text-sm text-on-surface-variant mt-1">“{{ d.reason }}”</p>{% endif %}
+      {% if d.quote %}
+      <p class="text-sm mt-2">{{ d.quote.unused_nights }} night{{ d.quote.unused_nights|pluralize }} credited (−GH₵{{ d.quote.nights_credit|floatformat:2|intcomma }}) · fee +GH₵{{ d.quote.fee|floatformat:2|intcomma }} · new total GH₵{{ d.quote.new_total|floatformat:2|intcomma }} · paid GH₵{{ d.quote.paid|floatformat:2|intcomma }}
+        {% if d.quote.refund %}· <strong class="text-green-700">refund GH₵{{ d.quote.refund|floatformat:2|intcomma }}</strong>{% elif d.quote.to_pay %}· <strong>to pay GH₵{{ d.quote.to_pay|floatformat:2|intcomma }}</strong>{% endif %}</p>
+      {% else %}<p class="text-sm text-error mt-2">{{ d.problem }}</p>{% endif %}
+      <input class="input mt-3" maxlength="200" placeholder="Note to the guest (required to decline)" data-note>
+      <div class="flex flex-wrap items-center gap-3 mt-3">
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4" data-waive> Waive the fee</label>
+        <button class="btn btn-primary btn-sm" data-decide="approve">Approve</button>
+        <button class="btn btn-outline btn-sm" data-decide="decline">Decline</button>
+      </div>
+    </div>
+    {% empty %}<p class="text-sm text-on-surface-variant">No requests waiting.</p>{% endfor %}
+  </section>
+  <section class="card p-5">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Decided</h3>
+    {% for d in departures_done %}
+    <p class="text-sm py-1">{{ d.resv.guest.guest_name }} · leave {{ d.new_departure|date:"j M" }} · <strong>{{ d.get_status_display }}</strong>{% if d.status == 'approved' %} · fee {% if d.fee_waived %}waived{% else %}GH₵{{ d.fee_charged|floatformat:2 }}{% endif %}{% endif %}{% if d.handled_by %} · by {{ d.handled_by.staff_name }}{% endif %}</p>
+    {% empty %}<p class="text-sm text-on-surface-variant">Nothing yet.</p>{% endfor %}
+  </section>
+
+  {% else %}
+  <section class="space-y-3 mb-6">
+    {% for c in open_complaints %}
+    <article class="card p-4 {% if c.urgent %}border-error/60 border-2{% endif %}" data-complaint="{{ c.pk }}">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0">
+          <p class="font-semibold">{% if c.urgent %}<span class="badge badge-error mr-1">Urgent</span>{% endif %}{{ c.get_category_display }} · room {{ c.room.room_number|default:"?" }}</p>
+          <p class="text-xs text-on-surface-variant">{{ c.guest.guest_name }} · {{ c.created_at|naturaltime }} · <a class="text-primary" href="{% url 'reservation_detail' reservation_id=c.resv_id %}">#{{ c.resv_id }}</a>{% if c.handled_by %} · handled by {{ c.handled_by.staff_name }}{% endif %}</p>
+        </div>
+        <span class="badge {% if c.status == 'in_progress' %}badge-primary{% else %}badge-warning{% endif %}">{{ c.get_status_display }}</span>
+      </div>
+      <p class="mt-2">{{ c.description }}</p>
+      {% if c.response %}<p class="text-sm mt-2 rounded-lg bg-primary/5 p-2"><span class="font-semibold text-primary">Last reply:</span> {{ c.response }}</p>{% endif %}
+      {% if c.maintenance_id %}<p class="text-xs text-on-surface-variant mt-1">Repair task #{{ c.maintenance_id }} open for housekeeping.</p>{% endif %}
+      <textarea class="input mt-3 min-h-[70px] py-2" maxlength="2000" placeholder="Reply to the guest, e.g. “A technician is on the way.”" data-reply></textarea>
+      <div class="flex flex-wrap gap-2 mt-3">
+        {% if c.status == 'open' %}<button class="btn btn-outline btn-sm" data-respond="in_progress">Acknowledge & reply</button>{% else %}<button class="btn btn-outline btn-sm" data-respond="in_progress">Send reply</button>{% endif %}
+        {% if c.room and not c.maintenance_id %}<button class="btn btn-outline btn-sm" data-respond="in_progress" data-maintenance>Send to maintenance</button>{% endif %}
+        <button class="btn btn-primary btn-sm" data-respond="resolved">Mark resolved</button>
+      </div>
+    </article>
+    {% empty %}
+    <div class="card p-8 text-center text-on-surface-variant">No open complaints. 🎉</div>
+    {% endfor %}
+  </section>
+  <section class="card p-5">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Recently resolved</h3>
+    {% for c in resolved_complaints %}
+    <div class="py-2 border-b border-outline-variant/15 text-sm">
+      <p><strong>{{ c.get_category_display }}</strong> · {{ c.guest.guest_name }} · room {{ c.room.room_number|default:"?" }} · <span class="text-on-surface-variant">resolved {{ c.resolved_at|naturaltime }}{% if c.handled_by %} by {{ c.handled_by.staff_name }}{% endif %}</span></p>
+      <p class="text-on-surface-variant">{{ c.description|truncatechars:120 }} → {{ c.response|truncatechars:120 }}</p>
+    </div>
+    {% empty %}<p class="text-sm text-on-surface-variant">Nothing resolved yet.</p>{% endfor %}
+  </section>
+  {% endif %}
+</main>
+
+{% include "frontend/components/_staff_bottom_nav.html" %}
+{% include "frontend/components/_staff_actions_js.html" %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  function done(d) { StayHub.Toast.success(d.detail); setTimeout(function () { location.reload(); }, 700); }
+  document.querySelectorAll('[data-respond]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('[data-complaint]');
+      btn.disabled = true;
+      StaffAction.post('{% url "staff_complaint_respond" %}', {
+        id: card.getAttribute('data-complaint'),
+        status: btn.getAttribute('data-respond'),
+        response: card.querySelector('[data-reply]').value,
+        send_to_maintenance: btn.hasAttribute('data-maintenance')
+      }).then(done).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
+    });
+  });
+  document.querySelectorAll('[data-decide]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('[data-departure]');
+      btn.disabled = true;
+      StaffAction.post('{% url "staff_departure_decide" %}', {
+        id: card.getAttribute('data-departure'),
+        decision: btn.getAttribute('data-decide'),
+        waive_fee: card.querySelector('[data-waive]').checked,
+        note: card.querySelector('[data-note]').value
+      }).then(done).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
+    });
+  });
+})();
+</script>
+{% endblock %}

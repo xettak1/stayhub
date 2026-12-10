@@ -63,6 +63,10 @@ class ServiceRequest(models.Model):
         choices=RequestStatus.choices,
         default=RequestStatus.PENDING,
     )
+    quantity     = models.PositiveIntegerField(default=1)
+    note         = models.CharField(max_length=255, blank=True, default="")  # "no ice", "after 8pm"
+    # The bill line this order was charged to (refunded with a credit line if cancelled).
+    charge       = models.ForeignKey("billing.InvoiceLine", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         db_table = "service_request"

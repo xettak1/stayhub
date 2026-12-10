@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 
-from . import views
+from . import finance_views, stay_views, views
 
 urlpatterns = [
     # Public / Customer Pages
@@ -72,4 +72,24 @@ urlpatterns = [
     path("staff-api/payments/record/", views.staff_record_payment, name="staff_record_payment"),
     path("staff-api/export/csv/", views.accountant_export, name="accountant_export"),
     path("staff-profile/", views.profile, name="staff_profile"),
+    # During a stay: the guest's page and the staff who answer them
+    path("stay/", stay_views.guest_stay, name="guest_stay"),
+    path("api/stay/room-service/", stay_views.api_stay_order, name="api_stay_order"),
+    path("api/stay/room-service/cancel/", stay_views.api_stay_order_cancel, name="api_stay_order_cancel"),
+    path("api/stay/complaints/", stay_views.api_stay_complaint, name="api_stay_complaint"),
+    path("api/stay/early-departure/", stay_views.api_stay_departure, name="api_stay_departure"),
+    path("api/stay/early-departure/quote/", stay_views.api_stay_departure_quote, name="api_stay_departure_quote"),
+    path("staff/guest-requests/", stay_views.staff_guest_requests, name="staff_guest_requests"),
+    path("staff-api/complaints/respond/", stay_views.staff_complaint_respond, name="staff_complaint_respond"),
+    path("staff-api/room-service/status/", stay_views.staff_order_status, name="staff_order_status"),
+    path("staff-api/early-departure/decide/", stay_views.staff_departure_decide, name="staff_departure_decide"),
+    path("staff-api/move-room/", stay_views.staff_move_room, name="staff_move_room"),
+    # Finance: statements, expenses, refunds, receipts and bills
+    path("accountant/income-statement/", finance_views.income_statement, name="income_statement"),
+    path("accountant/expenses/", finance_views.expenses_page, name="expenses"),
+    path("staff-api/expenses/save/", finance_views.expense_save, name="expense_save"),
+    path("staff-api/expenses/delete/", finance_views.expense_delete, name="expense_delete"),
+    path("staff-api/refunds/record/", finance_views.refund_record, name="refund_record"),
+    path("receipts/<int:payment_id>/", finance_views.receipt, name="receipt"),
+    path("invoices/<int:invoice_id>/", finance_views.invoice_folio, name="invoice_folio"),
 ]

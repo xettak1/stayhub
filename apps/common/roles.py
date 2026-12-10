@@ -7,13 +7,16 @@ below and nothing else.
 
   admin         everything, at every hotel (Django superuser)
   manager       runs one hotel: rooms, staff, maintenance sign-off, sees
-                reservations / guests / finances, exports reports.
-                Does not do the clerks' work (check-ins, taking payments,
-                cleaning status).
-  receptionist  the front desk: walk-in bookings, assigning rooms,
-                check-in / check-out, cancellations and no-shows, guests.
-  accountant    money: invoices, recording payments, reports. Can read
-                reservations for context.
+                reservations / guests / finances, exports reports, moves
+                guests between rooms and handles guest complaints and
+                requests. Does not do the clerks' work (check-ins, taking
+                payments, cleaning status).
+  receptionist  the front desk: walk-in bookings, assigning and moving rooms,
+                check-in / check-out, cancellations and no-shows, guests,
+                complaints, room service and early-departure requests.
+  accountant    money: invoices, recording payments and refunds, expenses,
+                income statement and reports. Can read reservations for
+                context.
   housekeeping  rooms' cleanliness and maintenance tasks.
 
 Everyone except admins is limited to their own hotel (see
@@ -41,20 +44,24 @@ EXPORT_REPORTS = "export_reports"
 VIEW_ROOMS = "view_rooms"
 HOUSEKEEPING_STATUS = "housekeeping_status"  # mark rooms dirty / clean / inspected
 MAINTENANCE = "maintenance"            # report and progress maintenance tasks
+MOVE_ROOMS = "move_rooms"              # move a guest to another room (before or during the stay)
+GUEST_CARE = "guest_care"              # complaints, room service orders, early-departure requests
+EXPENSES = "expenses"                  # record the hotel's expenses (electricity, wages, ...)
 
 ALL_DUTIES = frozenset({
     OVERSEE, MANAGE_HOTELS, MANAGE_PROPERTY, MANAGE_STAFF, VIEW_RESERVATIONS, VIEW_GUESTS,
     FRONT_DESK, VIEW_FINANCE, BILLING, EXPORT_REPORTS, VIEW_ROOMS, HOUSEKEEPING_STATUS, MAINTENANCE,
+    MOVE_ROOMS, GUEST_CARE, EXPENSES,
 })
 
 ROLE_DUTIES = {
     ADMIN: ALL_DUTIES,
     MANAGER: frozenset({
         OVERSEE, MANAGE_PROPERTY, MANAGE_STAFF, VIEW_RESERVATIONS, VIEW_GUESTS,
-        VIEW_FINANCE, EXPORT_REPORTS, VIEW_ROOMS, MAINTENANCE,
+        VIEW_FINANCE, EXPORT_REPORTS, VIEW_ROOMS, MAINTENANCE, MOVE_ROOMS, GUEST_CARE,
     }),
-    RECEPTIONIST: frozenset({FRONT_DESK, VIEW_RESERVATIONS, VIEW_GUESTS, VIEW_ROOMS}),
-    ACCOUNTANT: frozenset({BILLING, VIEW_FINANCE, EXPORT_REPORTS, VIEW_RESERVATIONS}),
+    RECEPTIONIST: frozenset({FRONT_DESK, VIEW_RESERVATIONS, VIEW_GUESTS, VIEW_ROOMS, MOVE_ROOMS, GUEST_CARE}),
+    ACCOUNTANT: frozenset({BILLING, VIEW_FINANCE, EXPORT_REPORTS, VIEW_RESERVATIONS, EXPENSES}),
     HOUSEKEEPING: frozenset({HOUSEKEEPING_STATUS, MAINTENANCE, VIEW_ROOMS}),
 }
 
@@ -93,3 +100,10 @@ def needs_hotel(role):
 
 def is_staff_member(user):
     return role_of(user) in STAFF_ROLES
+
+
+def staff_or_none(user):
+    """The user when it is a real staff account (for "done by" fields), else None."""
+    from apps.accounts.models import Staff
+
+    return user if isinstance(user, Staff) and user.pk else None

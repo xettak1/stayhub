@@ -12,6 +12,8 @@
     <p class="text-on-surface-variant">Your hotel at a glance. Your team handles check-ins, payments and cleaning; you keep an eye on the numbers, the team and repairs.</p>
   </section>
 
+  {% include "frontend/components/_guest_requests_banner.html" %}
+
   {% if alerts %}
   <section class="card p-5 mb-6 border-l-4 border-error">
     <h3 class="font-semibold mb-2 flex items-center gap-2"><span class="material-symbols-outlined text-error">priority_high</span> Needs your attention</h3>

@@ -17,6 +17,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from apps.billing.models import Invoice, Payment
+from apps.common.roles import staff_or_none as _staff
 from apps.reservations.models import Reservation
 
 from . import availability
@@ -68,7 +69,7 @@ class PaymentOutcome:
     first_delivery: bool = True
 
 
-def apply_payment(invoice_id, amount, method, reference=None, provider_response=None):
+def apply_payment(invoice_id, amount, method, reference=None, provider_response=None, recorded_by=None, note=""):
     """Record a successful payment and settle the booking. Idempotent per ``reference``.
 
     Returns None when the invoice does not exist.
@@ -86,6 +87,8 @@ def apply_payment(invoice_id, amount, method, reference=None, provider_response=
             "method": method,
             "status": Payment.PaymentStatus.SUCCESS,
             "provider_response": provider_response,
+            "recorded_by": recorded_by,
+            "note": note[:255],
         }
         if reference:
             _, first = Payment.objects.update_or_create(provider_reference=reference, defaults=fields)
@@ -98,7 +101,7 @@ def apply_payment(invoice_id, amount, method, reference=None, provider_response=
     return outcome
 
 
-def record_desk_payment(invoice, amount, method):
+def record_desk_payment(invoice, amount, method, actor=None):
     """A payment taken by staff. Raises BookingError when it can't be accepted."""
     if method not in dict(Payment.PaymentMethod.choices):
         raise BookingError("Choose a valid payment method.", 400)
@@ -109,7 +112,35 @@ def record_desk_payment(invoice, amount, method):
     balance = invoice.balance_due
     if amount > balance:
         raise BookingError(f"Amount exceeds the balance of GH₵{balance}.", 400)
-    return apply_payment(invoice.pk, amount, method)
+    return apply_payment(invoice.pk, amount, method, recorded_by=_staff(actor))
+
+
+def record_refund(invoice, amount, method, actor=None, note=""):
+    """Pay a guest back what the hotel owes them (overpayment, unused nights, a cancelled stay).
+
+    Stored as a negative payment so the invoice balance stays correct.
+    """
+    from apps.billing import ledger
+
+    if method not in dict(Payment.PaymentMethod.choices) or method == Payment.PaymentMethod.PAYSTACK:
+        raise BookingError("Choose how the money was given back.", 400)
+    try:
+        amount = ledger.money(amount)
+    except Exception:
+        raise BookingError("Enter the amount refunded.", 400)
+    owed = ledger.credit_due(invoice)
+    if amount <= 0:
+        raise BookingError("Enter the amount refunded.", 400)
+    if amount > owed:
+        raise BookingError(f"The guest is owed GH₵{owed:,.2f}; you can't refund more than that.", 400)
+    with transaction.atomic():
+        payment = Payment.objects.create(
+            invoice=invoice, hotel=invoice.hotel, amount=-amount, method=method,
+            status=Payment.PaymentStatus.SUCCESS, recorded_by=_staff(actor), note=(note or "Refund")[:255],
+        )
+        ledger.recompute(invoice)
+    return payment
+
 
 
 def _refresh_invoice_status(invoice):

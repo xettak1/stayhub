@@ -1,0 +1,60 @@
+{% load static %}
+{% comment %}
+Shared chart helpers (Chart.js, served locally). Usage:
+  {{ series|json_script:"series-data" }}
+  <canvas data-chart="trend" data-source="series-data"></canvas>
+  <canvas data-chart="doughnut" data-source="mix-data"></canvas>
+{% endcomment %}
+<script src="{% static 'frontend/js/chart.umd.min.js' %}"></script>
+<script>
+(function () {
+  if (!window.Chart) return;
+  var css = getComputedStyle(document.documentElement);
+  function token(name, fallback) { return (css.getPropertyValue(name) || '').trim() || fallback; }
+  var text = token('--color-on-surface-variant', '#5f6368');
+  var grid = 'rgba(127,127,127,0.15)';
+  var palette = ['#00288e', '#c99a06', '#16a34a', '#dc2626', '#7c3aed', '#0891b2', '#ea580c', '#475569', '#db2777', '#65a30d', '#0d9488', '#9333ea', '#b45309', '#334155'];
+  Chart.defaults.color = text;
+  Chart.defaults.font.family = 'Hanken Grotesk, system-ui, sans-serif';
+  var money = function (v) { return 'GH₵' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 }); };
+
+  document.querySelectorAll('canvas[data-chart]').forEach(function (canvas) {
+    var el = document.getElementById(canvas.getAttribute('data-source'));
+    if (!el) return;
+    var data = JSON.parse(el.textContent);
+    var kind = canvas.getAttribute('data-chart');
+    if (kind === 'trend') {
+      new Chart(canvas, {
+        data: {
+          labels: data.labels,
+          datasets: [
+            { type: 'bar', label: 'Revenue', data: data.revenue, backgroundColor: '#00288e', borderRadius: 4 },
+            { type: 'bar', label: 'Expenses', data: data.expenses, backgroundColor: '#c99a06', borderRadius: 4 },
+            { type: 'line', label: 'Net income', data: data.net, borderColor: '#16a34a', backgroundColor: '#16a34a', tension: 0.3, pointRadius: 3 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + money(c.parsed.y); } } } },
+          scales: { x: { grid: { display: false } }, y: { grid: { color: grid }, ticks: { callback: money } } }
+        }
+      });
+    } else {
+      if (!data.values || !data.values.length) {
+        canvas.parentElement.innerHTML = '<p class="text-sm text-on-surface-variant py-8 text-center">Nothing recorded for this period yet.</p>';
+        return;
+      }
+      new Chart(canvas, {
+        type: 'doughnut',
+        data: { labels: data.labels, datasets: [{ data: data.values, backgroundColor: palette, borderWidth: 0 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false, cutout: '60%',
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } },
+                     tooltip: { callbacks: { label: function (c) { return c.label + ': ' + money(c.parsed); } } } }
+        }
+      });
+    }
+  });
+})();
+</script>

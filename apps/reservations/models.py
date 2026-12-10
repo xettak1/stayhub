@@ -82,3 +82,69 @@ class RoomReservation(models.Model):
 
     def __str__(self):
         return f"Resv #{self.resv_id} ↔ Room {self.room.room_number}"
+
+
+class RoomMove(models.Model):
+    """
+    A guest moved from one room to another (before or during the stay).
+
+    Hotel practice: when the *hotel* moves a guest (a fault, maintenance,
+    overbooking) the guest never pays more, and a cheaper room is credited.
+    When the *guest* asks to move, the difference in nightly rate is charged
+    (or credited) for the nights still to come. ``rate_difference`` records
+    the per-night change applied to the bill (0 when nothing changed).
+    """
+
+    class Reason(models.TextChoices):
+        HOTEL = "hotel", "Hotel moved the guest (fault, repairs, overbooking)"
+        GUEST = "guest", "Guest asked to move"
+
+    resv       = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name="room_moves")
+    from_room  = models.ForeignKey("rooms.Room", on_delete=models.SET_NULL, null=True, related_name="+")
+    to_room    = models.ForeignKey("rooms.Room", on_delete=models.SET_NULL, null=True, related_name="+")
+    reason     = models.CharField(max_length=10, choices=Reason.choices)
+    note       = models.CharField(max_length=255, blank=True, default="")
+    nights_affected = models.PositiveIntegerField(default=0)
+    rate_difference = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    moved_by   = models.ForeignKey("accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    moved_at   = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "room_move"
+        ordering = ("-moved_at",)
+
+
+class EarlyDeparture(models.Model):
+    """
+    A guest telling the hotel they will leave before their booked check-out.
+
+    Standard handling: the front desk confirms the new departure date, the
+    unused nights come off the bill, and an early-departure fee (one night's
+    room rate by default, EARLY_DEPARTURE_FEE_NIGHTS) is charged unless the
+    desk waives it (illness, emergencies, the hotel's own fault). Anything the
+    guest already paid beyond the new total becomes a refund for accounts.
+    """
+
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Waiting for the front desk"
+        APPROVED  = "approved",  "Approved"
+        DECLINED  = "declined",  "Declined"
+        WITHDRAWN = "withdrawn", "Withdrawn by guest"
+
+    resv            = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name="early_departures")
+    original_check_out = models.DateTimeField()
+    new_departure   = models.DateField()
+    reason          = models.CharField(max_length=255, blank=True, default="")
+    status          = models.CharField(max_length=12, choices=Status.choices, default=Status.REQUESTED)
+    unused_nights   = models.PositiveIntegerField(default=0)
+    nights_credit   = models.DecimalField(max_digits=10, decimal_places=2, default=0, help_text="Room + VAT taken off the bill")
+    fee_charged     = models.DecimalField(max_digits=10, decimal_places=2, default=0, help_text="Fee + VAT added to the bill")
+    fee_waived      = models.BooleanField(default=False)
+    staff_note      = models.CharField(max_length=255, blank=True, default="")
+    handled_by      = models.ForeignKey("accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    requested_at    = models.DateTimeField(auto_now_add=True)
+    decided_at      = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "early_departure"
+        ordering = ("-requested_at",)

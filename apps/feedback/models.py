@@ -47,3 +47,51 @@ class Feedback(models.Model):
             f"Feedback #{self.pk} — {self.guest.guest_name} "
             f"★{self.rating}/5 (Resv #{self.resv_id})"
         )
+
+
+class Complaint(models.Model):
+    """
+    A problem a guest reports during their stay ("the AC is broken", "noise
+    next door", "wrong charge on my bill").
+
+    Unlike Feedback (a review after the stay), a complaint needs action now:
+    the front desk and the manager see it at once, acknowledge it, reply to
+    the guest and mark it resolved. Something broken in the room can be sent
+    straight to maintenance, which opens a repair task for that room.
+    """
+
+    class Category(models.TextChoices):
+        ROOM        = "room",        "Room condition"
+        CLEANLINESS = "cleanliness", "Cleanliness"
+        BROKEN      = "broken",      "Something is broken"
+        NOISE       = "noise",       "Noise"
+        STAFF       = "staff",       "Staff or service"
+        BILLING     = "billing",     "Billing"
+        OTHER       = "other",       "Other"
+
+    class Status(models.TextChoices):
+        OPEN        = "open",        "Received"
+        IN_PROGRESS = "in_progress", "Being handled"
+        RESOLVED    = "resolved",    "Resolved"
+
+    hotel       = models.ForeignKey("hotels.Hotel", on_delete=models.CASCADE, related_name="complaints")
+    guest       = models.ForeignKey("guests.Guest", on_delete=models.CASCADE, related_name="complaints")
+    resv        = models.ForeignKey("reservations.Reservation", on_delete=models.CASCADE, related_name="complaints")
+    room        = models.ForeignKey("rooms.Room", on_delete=models.SET_NULL, null=True, blank=True, related_name="complaints")
+    category    = models.CharField(max_length=20, choices=Category.choices)
+    description = models.TextField()
+    urgent      = models.BooleanField(default=False)
+    status      = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    response    = models.TextField(blank=True, default="", help_text="Reply shown to the guest")
+    handled_by  = models.ForeignKey("accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    maintenance = models.ForeignKey("rooms.Maintenance", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at  = models.DateTimeField(auto_now_add=True)
+    updated_at  = models.DateTimeField(auto_now=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "complaint"
+        ordering = ("-created_at",)
+
+    def __str__(self):
+        return f"Complaint #{self.pk} — {self.get_category_display()} [{self.status}]"

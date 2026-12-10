@@ -96,6 +96,11 @@ class Payment(models.Model):
     provider_reference = models.CharField(max_length=100, blank=True, unique=True, null=True)
     provider_response = models.JSONField(blank=True, null=True)
     payment_date = models.DateTimeField(auto_now_add=True)
+    # Who took the money at the desk (empty for online payments) and why.
+    recorded_by = models.ForeignKey(
+        "accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="recorded_payments",
+    )
+    note = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
         db_table = "payment"
@@ -105,3 +110,114 @@ class Payment(models.Model):
             f"Payment #{self.pk} — GH₵{self.amount} via {self.method} "
             f"(Invoice #{self.invoice_id})"
         )
+
+    @property
+    def is_refund(self):
+        """Refunds are stored as negative payments, so balances add up on their own."""
+        return self.amount < 0
+
+    @property
+    def receipt_number(self):
+        prefix = "RF" if self.is_refund else "RC"
+        return f"{prefix}-{self.hotel_id or 0:02d}-{self.pk:06d}"
+
+
+class InvoiceLine(models.Model):
+    """
+    One item on a guest's bill (the folio): room nights, the booking fee, VAT,
+    room service, an early-departure fee, a room-change adjustment...
+
+    The invoice total is always the sum of its lines. Credits (unused nights,
+    a downgrade) are lines with a negative amount, so nothing is ever deleted
+    from a bill: the history of every charge stays visible.
+
+    ``service_date`` is when the item was earned. For room nights it is the
+    first night and ``nights`` says how many, so reports can count only the
+    nights that fall inside a period (accrual accounting).
+    """
+
+    class Kind(models.TextChoices):
+        ROOM          = "room",          "Room nights"
+        SERVICE_FEE   = "service_fee",   "Booking service fee"
+        TAX           = "tax",           "VAT"
+        ROOM_SERVICE  = "room_service",  "Room service"
+        EARLY_DEPARTURE_FEE = "early_departure_fee", "Early departure fee"
+        ROOM_CHANGE   = "room_change",   "Room change"
+        ADJUSTMENT    = "adjustment",    "Adjustment"
+
+    invoice      = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="lines")
+    kind         = models.CharField(max_length=30, choices=Kind.choices)
+    description  = models.CharField(max_length=255)
+    quantity     = models.DecimalField(max_digits=8, decimal_places=2, default=1)
+    unit_price   = models.DecimalField(max_digits=10, decimal_places=2)
+    amount       = models.DecimalField(max_digits=10, decimal_places=2)
+    service_date = models.DateField()
+    nights       = models.PositiveIntegerField(default=0, help_text="Room lines: how many nights from service_date.")
+    created_at   = models.DateTimeField(auto_now_add=True)
+    created_by   = models.ForeignKey(
+        "accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+
+    class Meta:
+        db_table = "invoice_line"
+        ordering = ("service_date", "pk")
+
+    def __str__(self):
+        return f"{self.description}: GH₵{self.amount}"
+
+
+class Expense(models.Model):
+    """
+    Money the hotel spends: electricity, water, wages, supplies, repairs...
+
+    Recorded on the accrual basis by ``expense_date`` (the period the cost
+    belongs to), which is what the income statement uses. ``group`` puts each
+    category in the right section of the statement.
+    """
+
+    class Category(models.TextChoices):
+        ELECTRICITY   = "electricity",   "Electricity"
+        WATER         = "water",         "Water"
+        GAS_FUEL      = "gas_fuel",      "Gas & generator fuel"
+        INTERNET      = "internet",      "Internet & phone"
+        SALARIES      = "salaries",      "Salaries & wages"
+        FOOD_BEVERAGE = "food_beverage", "Food & beverage supplies"
+        HOUSEKEEPING  = "housekeeping",  "Laundry & housekeeping supplies"
+        MAINTENANCE   = "maintenance",   "Repairs & maintenance"
+        MARKETING     = "marketing",     "Marketing & commissions"
+        INSURANCE     = "insurance",     "Insurance"
+        RENT          = "rent",          "Rent & property rates"
+        ADMIN         = "admin",         "Office & administration"
+        BANK_FEES     = "bank_fees",     "Bank & payment fees"
+        OTHER         = "other",         "Other"
+
+    # Income-statement sections.
+    COST_OF_SALES = {Category.FOOD_BEVERAGE, Category.HOUSEKEEPING}
+    UTILITIES = {Category.ELECTRICITY, Category.WATER, Category.GAS_FUEL, Category.INTERNET}
+
+    hotel        = models.ForeignKey("hotels.Hotel", on_delete=models.CASCADE, related_name="expenses")
+    category     = models.CharField(max_length=30, choices=Category.choices)
+    description  = models.CharField(max_length=255)
+    vendor       = models.CharField(max_length=120, blank=True, default="", help_text="Who was paid, e.g. ECG, Ghana Water")
+    amount       = models.DecimalField(max_digits=12, decimal_places=2)
+    expense_date = models.DateField(help_text="The day or billing period the cost belongs to.")
+    reference    = models.CharField(max_length=80, blank=True, default="", help_text="Bill, meter or receipt number")
+    recorded_by  = models.ForeignKey(
+        "accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="expenses_recorded",
+    )
+    created_at   = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "expense"
+        ordering = ("-expense_date", "-pk")
+
+    def __str__(self):
+        return f"{self.get_category_display()} GH₵{self.amount} on {self.expense_date}"
+
+    @property
+    def group(self):
+        if self.category in self.COST_OF_SALES:
+            return "cost_of_sales"
+        if self.category in self.UTILITIES:
+            return "utilities"
+        return "operating"

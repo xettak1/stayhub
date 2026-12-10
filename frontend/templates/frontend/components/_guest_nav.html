@@ -16,6 +16,12 @@
             <span class="material-symbols-outlined">search</span>
             <span>Search</span>
         </a>
+        {% if user.is_authenticated and guest_in_house %}
+        <a class="nav-link" href="{% url 'guest_stay' %}" data-nav="stay">
+            <span class="material-symbols-outlined">hotel</span>
+            <span>My stay</span>
+        </a>
+        {% endif %}
         {% if user.is_authenticated %}
         <a class="nav-link" href="{% url 'my_bookings' %}" data-nav="bookings">
             <span class="material-symbols-outlined">calendar_today</span>

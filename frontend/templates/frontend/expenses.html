@@ -1,0 +1,128 @@
+{% extends "frontend/base.html" %}
+{% load humanize %}
+{% block title %}StayHub | Expenses{% endblock %}
+{% block body_class %}bg-background text-on-surface pb-20{% endblock %}
+{% block content %}
+{% include "frontend/components/_staff_sidebar.html" %}
+{% include "frontend/components/_staff_topbar.html" with title="Expenses" subtitle="Accounts · Bills & running costs" icon="payments" %}
+
+<main class="pt-20 pb-8 px-4 max-w-6xl mx-auto md:ml-[260px]">
+  <section class="mb-5">
+    <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Running costs</h2>
+    <p class="text-on-surface-variant">Electricity, water, wages, supplies and every other bill. They feed the income statement for the period on the bill.</p>
+  </section>
+
+  {% if can_edit %}
+  <section class="card p-5 mb-5" id="expense-form">
+    <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3" id="expense-form-title">Record an expense</h3>
+    <input type="hidden" id="exp-id">
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {% if hotels %}<div><label class="label" for="exp-hotel">Hotel</label>
+        <select id="exp-hotel" class="select">{% for h in hotels %}<option value="{{ h.pk }}" {% if hotel and h.pk == hotel.pk %}selected{% endif %}>{{ h.hotel_name }}</option>{% endfor %}</select></div>{% endif %}
+      <div><label class="label" for="exp-category">Category</label>
+        <select id="exp-category" class="select">{% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></div>
+      <div><label class="label" for="exp-amount">Amount (GH₵)</label><input id="exp-amount" type="number" min="0.01" step="0.01" class="input" placeholder="0.00"></div>
+      <div><label class="label" for="exp-date">Bill date</label><input id="exp-date" type="date" class="input" max="{{ today|date:'Y-m-d' }}" value="{{ today|date:'Y-m-d' }}"></div>
+      <div><label class="label" for="exp-vendor">Paid to</label><input id="exp-vendor" class="input" maxlength="120" placeholder="e.g. ECG, Ghana Water"></div>
+      <div><label class="label" for="exp-reference">Bill / meter no.</label><input id="exp-reference" class="input" maxlength="80" placeholder="optional"></div>
+      <div class="sm:col-span-2 lg:col-span-3"><label class="label" for="exp-description">Description</label><input id="exp-description" class="input" maxlength="255" placeholder="e.g. Prepaid electricity, December"></div>
+    </div>
+    <div class="flex gap-2 mt-4">
+      <button class="btn btn-primary" id="exp-save"><span class="material-symbols-outlined text-base">save</span> Save expense</button>
+      <button class="btn btn-ghost hidden" id="exp-cancel">Cancel edit</button>
+    </div>
+  </section>
+  {% endif %}
+
+  <form method="get" class="card p-4 mb-5 flex flex-wrap items-end gap-3">
+    <div><label class="label" for="period">Period</label>
+      <select name="period" id="period" class="select">{% for key, label in periods %}<option value="{{ key }}" {% if key == period %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label class="label" for="start">From</label><input type="date" name="start" id="start" class="input" value="{{ start|date:'Y-m-d' }}"></div>
+    <div><label class="label" for="end">To</label><input type="date" name="end" id="end" class="input" value="{{ end|date:'Y-m-d' }}"></div>
+    <div><label class="label" for="category">Category</label>
+      <select name="category" id="category" class="select"><option value="">All</option>{% for code, label in categories %}<option value="{{ code }}" {% if code == category %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    {% if hotels %}<div><label class="label" for="hotel">Hotel</label>
+      <select name="hotel" id="hotel" class="select"><option value="">All hotels</option>{% for h in hotels %}<option value="{{ h.pk }}" {% if hotel and h.pk == hotel.pk %}selected{% endif %}>{{ h.hotel_name }}</option>{% endfor %}</select></div>{% endif %}
+    <button class="btn btn-primary">Show</button>
+  </form>
+
+  <section class="grid lg:grid-cols-3 gap-4">
+    <div class="card p-5 lg:col-span-2">
+      <div class="flex justify-between items-baseline mb-3">
+        <h3 class="font-headline-md text-headline-md text-primary font-bold">{{ expenses|length }} expense{{ expenses|length|pluralize }}</h3>
+        <p class="font-bold">GH₵{{ total|floatformat:2|intcomma }}</p>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead><tr class="text-xs uppercase text-on-surface-variant border-b border-outline-variant/20">
+            <th class="pb-2">Date</th><th class="pb-2">Category</th><th class="pb-2">Details</th>{% if not hotel and hotels %}<th class="pb-2">Hotel</th>{% endif %}<th class="pb-2 text-right">Amount</th>{% if can_edit %}<th></th>{% endif %}
+          </tr></thead>
+          <tbody class="divide-y divide-outline-variant/10">
+            {% for e in expenses %}
+            <tr>
+              <td class="py-2 whitespace-nowrap">{{ e.expense_date|date:"j M Y" }}</td>
+              <td class="py-2">{{ e.get_category_display }}</td>
+              <td class="py-2">{{ e.description }}{% if e.vendor %}<br><span class="text-xs text-on-surface-variant">{{ e.vendor }}{% if e.reference %} · {{ e.reference }}{% endif %}</span>{% endif %}</td>
+              {% if not hotel and hotels %}<td class="py-2 text-xs">{{ e.hotel.hotel_name }}</td>{% endif %}
+              <td class="py-2 text-right font-medium whitespace-nowrap">{{ e.amount|floatformat:2|intcomma }}</td>
+              {% if can_edit %}<td class="py-2 text-right whitespace-nowrap">
+                <button class="btn btn-ghost btn-sm" data-edit='{"id": {{ e.pk }}, "hotel_id": {{ e.hotel_id }}, "category": "{{ e.category }}", "amount": "{{ e.amount }}", "expense_date": "{{ e.expense_date|date:"Y-m-d" }}", "vendor": "{{ e.vendor|escapejs }}", "reference": "{{ e.reference|escapejs }}", "description": "{{ e.description|escapejs }}"}' aria-label="Edit"><span class="material-symbols-outlined text-base">edit</span></button>
+                <button class="btn btn-ghost btn-sm" data-action="{% url 'expense_delete' %}" data-payload='{"id": {{ e.pk }}}' data-confirm="Remove this expense of GH₵{{ e.amount }}?" aria-label="Delete"><span class="material-symbols-outlined text-base">delete</span></button>
+              </td>{% endif %}
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="py-8 text-center text-on-surface-variant">No expenses in this period.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card p-5">
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">By category</h3>
+      <div class="relative h-72"><canvas data-chart="doughnut" data-source="expense-data" aria-label="Expenses by category"></canvas></div>
+      <a class="btn btn-outline btn-sm mt-4" href="{% url 'income_statement' %}?period={{ period }}&start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}{% if hotel %}&hotel={{ hotel.pk }}{% endif %}">See the income statement</a>
+    </div>
+  </section>
+</main>
+
+{{ breakdown|json_script:"expense-data" }}
+{% include "frontend/components/_staff_bottom_nav.html" %}
+{% include "frontend/components/_staff_actions_js.html" %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% include "frontend/components/_period_js.html" %}
+{% include "frontend/components/_charts_js.html" %}
+{% if can_edit %}
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function reset() {
+    $('exp-id').value = ''; $('exp-amount').value = ''; $('exp-vendor').value = ''; $('exp-reference').value = ''; $('exp-description').value = '';
+    $('expense-form-title').textContent = 'Record an expense'; $('exp-cancel').classList.add('hidden');
+  }
+  document.querySelectorAll('[data-edit]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var e = JSON.parse(btn.getAttribute('data-edit'));
+      $('exp-id').value = e.id; $('exp-category').value = e.category; $('exp-amount').value = e.amount;
+      $('exp-date').value = e.expense_date; $('exp-vendor').value = e.vendor; $('exp-reference').value = e.reference;
+      $('exp-description').value = e.description;
+      if ($('exp-hotel')) $('exp-hotel').value = e.hotel_id;
+      $('expense-form-title').textContent = 'Edit expense'; $('exp-cancel').classList.remove('hidden');
+      $('expense-form').scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+  $('exp-cancel').addEventListener('click', reset);
+  $('exp-save').addEventListener('click', function () {
+    var btn = this; btn.disabled = true;
+    StaffAction.post('{% url "expense_save" %}', {
+      id: $('exp-id').value || null, hotel_id: $('exp-hotel') ? $('exp-hotel').value : null,
+      category: $('exp-category').value, amount: $('exp-amount').value, expense_date: $('exp-date').value,
+      vendor: $('exp-vendor').value, reference: $('exp-reference').value, description: $('exp-description').value
+    }).then(function (d) { StayHub.Toast.success(d.detail); setTimeout(function () { location.reload(); }, 600); })
+      .catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

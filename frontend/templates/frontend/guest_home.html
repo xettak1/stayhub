@@ -50,6 +50,26 @@
 
 <!-- ===== MAIN CONTENT ===== -->
 <main class="pt-20 pb-8 px-margin-mobile max-w-container-max mx-auto">
+    {% if current_stay %}
+    <!-- Checked in: the stay comes first -->
+    <section class="mt-4 mb-8 card overflow-hidden">
+        <div class="grid sm:grid-cols-5">
+            {% if stay.rooms.0.image %}<img src="{% static stay.rooms.0.image %}" alt="Your room" class="w-full h-44 sm:h-full object-cover sm:col-span-2">{% endif %}
+            <div class="p-5 {% if stay.rooms.0.image %}sm:col-span-3{% else %}sm:col-span-5{% endif %}">
+                <p class="text-xs uppercase tracking-wider text-on-surface-variant">You're staying at {{ current_stay.hotel.hotel_name }}</p>
+                <h2 class="font-headline-lg-mobile text-headline-lg-mobile font-bold text-on-surface mt-1">{% for room in stay.rooms %}Room {{ room.room_number }}{% if not forloop.last %} & {% endif %}{% endfor %}</h2>
+                <p class="text-on-surface-variant text-sm">{{ stay.rooms.0.room_type.type_name|default:"Room" }} · check-out {{ stay.departure|date:"D j M" }}{% if not stay.leaving_today %} · {{ stay.nights_left }} night{{ stay.nights_left|pluralize }} left{% else %} · leaving today{% endif %}</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
+                    <a href="{% url 'guest_stay' %}#room-service" class="btn btn-outline btn-sm justify-center"><span class="material-symbols-outlined text-base">room_service</span> Room service</a>
+                    <a href="{% url 'guest_stay' %}#complaints" class="btn btn-outline btn-sm justify-center"><span class="material-symbols-outlined text-base">report</span> Report a problem</a>
+                    <a href="{% url 'guest_stay' %}#leave-early" class="btn btn-outline btn-sm justify-center"><span class="material-symbols-outlined text-base">event_busy</span> Leave early</a>
+                    {% if stay.invoice %}<a href="{% url 'invoice_folio' invoice_id=stay.invoice.pk %}" class="btn btn-outline btn-sm justify-center"><span class="material-symbols-outlined text-base">receipt_long</span> My bill</a>{% endif %}
+                </div>
+                <a href="{% url 'guest_stay' %}" class="btn btn-primary btn-sm mt-3">Open my stay <span class="material-symbols-outlined text-base">arrow_forward</span></a>
+            </div>
+        </div>
+    </section>
+    {% endif %}
     <!-- Hero Search Section -->
     <section class="mb-8 pt-4">
         <div class="mb-5">

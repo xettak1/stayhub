@@ -40,6 +40,8 @@ A full-stack hotel management platform that lets guests discover and book rooms 
 - **Paystack** payment (card, or mobile money for walk-ins) during the booking flow, with a live reservation-confirmation screen
 - **My Bookings** tab (`/bookings/`) listing the signed-in guest's reservations, each linking to a full **reservation detail** page
 - Reservation status polling and guest profile management
+- **During the stay** (`/stay/`, and the top of `/home/` once checked in): the guest's room (photo, type, rate, nights left), **room service** charged to the bill, **report a problem** (complaints with the hotel's replies), **leave early** with a live preview of the bill change, and the itemised bill
+- **Receipts and bills:** every payment and refund has a printable receipt (`/receipts/<id>/`), and every booking has an itemised bill (`/invoices/<id>/`), with "Print / Save as PDF"
 - Google OAuth sign-in, password reset, 2FA verification
 
 ### Staff (one dashboard per role)
@@ -47,7 +49,11 @@ Each role gets its own dashboard with only the work that role does (see [Staff R
 - **Admin** (`/admin-dashboard/`): every hotel side by side (occupancy, revenue this month, money owed, open repairs), staff by role, staff missing a hotel, stale unpaid holds, alerts; plus Django admin (`/admin/`) with full superuser rights.
 - **Manager** (`/manager/`): their hotel's occupancy, room board, today's arrivals/departures, revenue today/this month, money owed, the next 7 days, team by role, repairs waiting for sign-off, guest ratings and recent feedback.
 - **Receptionist** (`/receptionist/`): arrivals (with rooms ready to assign), in-house guests, departures and overdue check-outs, one-click check-in / check-out / cancel, room board, upcoming stays, bookings awaiting payment, plus the **walk-in booking** page (`/staff/walkin/`) with **mobile-money-only** Paystack payment.
-- **Accountant** (`/accountant/`): collected today / this month, money owed, open invoices with **Record payment**, latest payments, takings by method, CSV export.
+- **Accountant** (`/accountant/`): this month's revenue, expenses and net income, a 6-month revenue/expense/profit chart, collected today / this month, money owed, open invoices with **Record payment**, **refunds owed** with **Record refund**, latest payments with receipts, takings by method and expenses by category (charts), CSV export. Plus:
+  - **Income statement** (`/accountant/income-statement/`): an accrual-basis profit and loss for any period (revenue by stream, cost of sales, gross profit, operating expenses with utilities, net income), a cash summary, balances (VAT owed, receivables, deposits, refunds owed), a 12-month chart, print and CSV.
+  - **Expenses** (`/accountant/expenses/`): record, edit and remove bills such as electricity, water, generator fuel, internet, salaries, supplies, repairs, marketing and bank fees, filtered by period and category.
+- **Guest requests** (`/staff/guest-requests/`, receptionist and manager): complaints (acknowledge, reply, send to maintenance, resolve), room-service orders (start, delivered, cancel with credit) and early-departure requests (approve with or without the fee, or decline with a note). The front desk and manager dashboards flag anything waiting.
+- **Move a guest to another room** (reservation page, receptionist and manager): before arrival or mid-stay, with the bill adjusted by the rules below.
 - **Housekeeping** (`/housekeeping/`): rooms to clean (rooms with a guest arriving today first), rooms to inspect, today's turnovers, repairs (start / mark fixed) and a **Report an issue** form.
 - Shared: staff reservations list (`/staff/reservations/`) and reservation detail for roles that view bookings, staff profile with picture upload and password change. The sidebar and mobile nav show only the links a role may use.
 
@@ -199,6 +205,7 @@ All settings are read from environment variables via `python-decouple` (put them
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_S3_REGION_NAME` | — | S3 credentials and bucket region |
 | `AWS_S3_ENDPOINT_URL` / `AWS_S3_CUSTOM_DOMAIN` / `AWS_LOCATION` / `AWS_QUERYSTRING_AUTH` | — | Optional: S3-compatible endpoint (Supabase Storage), CDN domain, key prefix, signed URLs |
 | `BOOKING_HOLD_MINUTES` | `30` | How long an unpaid online booking holds its room |
+| `EARLY_DEPARTURE_FEE_NIGHTS` | `1` | Early-departure fee in nights at the room rate (0 turns it off) |
 | `PAYSTACK_WEBHOOK_URL` | — | Public webhook URL to register with Paystack |
 | `PAYSTACK_PUBLIC_KEY` | `` | Paystack public key (configured; checkout is server-side redirect) |
 | `PAYSTACK_SECRET_KEY` | `` | Paystack secret key (checkout init, webhook verification) |
@@ -226,6 +233,7 @@ All settings are read from environment variables via `python-decouple` (put them
 | `python manage.py seed_demo_data` | Legacy: 6 hotels, 3 departments per hotel, 8 room types, ~45 rooms |
 | `python manage.py seed_operations_data` | Legacy: today's check-in / check-out / upcoming reservations, invoices, maintenance (run `seed_demo_data` first) |
 | `python manage.py create_sample_accounts` | Legacy: one staff account per role (admin, manager, receptionist, accountant, housekeeping) |
+| `python manage.py seed_stay_demo [--checkin-demo-guest]` | A room-service menu for every hotel, six months of running costs per hotel (electricity, water, wages, …) for the finance charts, and optionally checks the demo guest into a room for 3 nights |
 
 All commands are merge-safe (`update_or_create` / `get_or_create`) and safe to re-run. Staff passwords set by the seeds: `admin123456` (admin), `manager123`, `reception123`, `accountant123`, `housekeeping123`.
 
@@ -259,6 +267,9 @@ Each role does its own work, nothing more and nothing less. Roles map to **dutie
 | View rooms | ✓ | ✓ | ✓ | | ✓ |
 | Update cleaning status | ✓ | | | | ✓ |
 | Maintenance (report, start, mark fixed) | ✓ | ✓ | | | ✓ |
+| Move guests between rooms | ✓ | ✓ | ✓ | | |
+| Guest care (complaints, room service, early departures) | ✓ | ✓ | ✓ | | |
+| Expenses (record electricity, wages, …) | ✓ | | | ✓ | |
 
 Rules that go with it:
 - **Admin = superuser.** The `admin` role and Django's `is_superuser`/`is_staff` flags are kept in step automatically, so admins have full rights in Django admin (`/admin/`). Removing the admin role removes superuser rights.
@@ -282,8 +293,18 @@ All booking rules live in one package, `apps/reservations/booking/`, used by the
 | `place.py` | `place_booking()` — locks the room, creates the reservation and invoice (re-uses the guest's own pending booking for the same room and dates) |
 | `payments.py` | Applies a payment once per reference (webhook and verify can't double-count), records desk payments, alerts managers |
 | `lifecycle.py` | Assign room, check in, check out (blocked while money is owed), cancel / no-show, release expired holds |
+| `changes.py` | Move a guest to another room; leave early (quote, request, approve, decline, withdraw) |
 
 Any rule violation raises `BookingError`, which the views turn into a clear message and HTTP status (usually 409).
+
+### Bills, stay changes and accounting
+
+- **Itemised bills** (`apps/billing/ledger.py`): every invoice is a list of lines (room nights, booking fee, VAT, room service, early-departure fee, room change, adjustments). The total is always the sum of the lines. Nothing is deleted; credits are negative lines. Refunds are negative payments, so balances add up on their own.
+- **Moving rooms:** if the *hotel* moves the guest (fault, repairs, overbooking), the guest never pays more, and a cheaper room is credited. If the *guest* asks to move, the rate difference is charged or credited for the nights still to come, plus VAT. Mid-stay, the new room must be clean or inspected and empty. The old room goes back to housekeeping as dirty.
+- **Leaving early** (standard hotel practice): the guest asks from their stay page and the front desk decides. On approval, the unused nights come off the bill and an early-departure fee of `EARLY_DEPARTURE_FEE_NIGHTS` night(s) (default 1) at the room rate plus VAT is charged, never more than the nights given back. The desk can waive the fee (emergencies, the hotel's fault). Any overpayment appears under "Refunds owed" for accounts.
+- **Room service** is charged to the room (plus VAT) when ordered and settled at check-out. Check-out stays blocked while anything is owed. A cancelled order is credited back.
+- **Complaints:** a checked-in guest reports a problem (category, details, urgent or not). The front desk and the manager are notified at once. Staff acknowledge it, reply (the guest sees replies on their stay page), can send it to maintenance (which opens a repair task for that room), and resolve it with a final reply.
+- **Income statement** (`apps/billing/reports.py`), accrual basis: a room night is revenue on the night it is stayed, and future nights are deposits. Only confirmed, in-house, checked-out and no-show stays count. VAT is a liability, not income. Expenses fall in the period of their bill date. Food and laundry supplies are cost of sales; everything else is operating expense. Revenue − cost of sales = gross profit; − operating expenses = net income.
 
 ---
 

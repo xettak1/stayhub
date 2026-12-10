@@ -1,0 +1,13 @@
+{% if guest_requests and guest_requests.complaints or guest_requests.orders or guest_requests.departures %}
+<a href="{% url 'staff_guest_requests' %}" class="card p-4 mb-6 flex flex-wrap items-center justify-between gap-3 border-2 border-amber-300 hover:shadow-lg transition-shadow">
+  <div class="flex items-center gap-3">
+    <span class="material-symbols-outlined text-amber-600">support_agent</span>
+    <p class="font-semibold">Guests are waiting on you</p>
+  </div>
+  <div class="flex flex-wrap gap-2 text-sm">
+    {% if guest_requests.complaints %}<span class="badge badge-error">{{ guest_requests.complaints }} complaint{{ guest_requests.complaints|pluralize }}</span>{% endif %}
+    {% if guest_requests.orders %}<span class="badge badge-warning">{{ guest_requests.orders }} room service order{{ guest_requests.orders|pluralize }}</span>{% endif %}
+    {% if guest_requests.departures %}<span class="badge badge-warning">{{ guest_requests.departures }} early departure{{ guest_requests.departures|pluralize }}</span>{% endif %}
+  </div>
+</a>
+{% endif %}

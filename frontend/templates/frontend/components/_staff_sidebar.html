@@ -39,6 +39,15 @@ dashboard supplies an "active" context variable for highlighting.
         </div>
         {% endif %}
 
+        {% if "guest_care" in duties %}
+        <div class="sidebar-section">
+            <p class="sidebar-section-title">Guests</p>
+            <a class="sidebar-link {% if active == 'guest_requests' %}active{% endif %}" href="{% url 'staff_guest_requests' %}">
+                <span class="material-symbols-outlined">support_agent</span>Guest Requests
+            </a>
+        </div>
+        {% endif %}
+
         {% if "housekeeping_status" in duties or "maintenance" in duties %}
         {% if staff_home != 'housekeeping_dashboard' %}
         <div class="sidebar-section">
@@ -58,6 +67,12 @@ dashboard supplies an "active" context variable for highlighting.
                 <span class="material-symbols-outlined">receipt_long</span>Invoices &amp; Payments
             </a>
             {% endif %}
+            <a class="sidebar-link {% if active == 'statement' %}active{% endif %}" href="{% url 'income_statement' %}">
+                <span class="material-symbols-outlined">query_stats</span>Income Statement
+            </a>
+            <a class="sidebar-link {% if active == 'expenses' %}active{% endif %}" href="{% url 'expenses' %}">
+                <span class="material-symbols-outlined">payments</span>Expenses
+            </a>
             {% if "export_reports" in duties %}
             <a class="sidebar-link" href="{% url 'accountant_export' %}">
                 <span class="material-symbols-outlined">bar_chart</span>Export CSV

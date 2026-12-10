@@ -18,6 +18,8 @@
     </div>
   </section>
 
+  {% include "frontend/components/_guest_requests_banner.html" %}
+
   <!-- The desk's numbers -->
   <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
     <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">To arrive</p><p class="text-2xl font-bold">{{ arrivals|length }}</p></div>

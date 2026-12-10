@@ -72,11 +72,11 @@
     <!-- Staff action feedback -->
     <p id="staff-action-feedback" class="text-sm mb-4 text-on-surface-variant"></p>
 
-    {% if can_manage_operations %}
+    {% if can_manage_operations and available_assignable_rooms %}
     <div class="mb-4 p-4 bg-surface-container rounded-xl border border-outline-variant/20">
-        <p class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold mb-3">Assign / Transfer Room</p>
+        <p class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold mb-3">Add a room to this booking</p>
         <div class="flex flex-wrap gap-2">
-            <select id="assign-room-select" class="h-10 px-3 bg-surface rounded-xl border border-outline-variant/40 text-sm">
+            <select id="assign-room-select" class="h-10 px-3 bg-surface rounded-xl border border-outline-variant/40 text-sm max-w-full">
                 <option value="">Select available room...</option>
                 {% for room in available_assignable_rooms %}
                 <option value="{{ room.id }}">{{ room.room_number }} — {{ room.room_type.type_name|default:"Standard" }}</option>
@@ -86,12 +86,37 @@
                 <span class="material-symbols-outlined text-base">meeting_room</span>
                 Assign Room
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="transferRoom()" id="btn-transfer" disabled>
-                <span class="material-symbols-outlined text-base">swap_horiz</span>
-                Transfer
-            </button>
         </div>
         <p id="assign-feedback" class="text-xs mt-2 text-on-surface-variant"></p>
+    </div>
+    {% endif %}
+
+    {% if can_move_rooms and rooms %}
+    <div class="mb-4 p-4 bg-surface-container rounded-xl border border-outline-variant/20">
+        <p class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold mb-1">Move guest to another room</p>
+        <p class="text-xs text-on-surface-variant mb-3">
+            {% if reservation.status == 'Checked_In' %}The guest is in house: only clean, inspected and empty rooms free until {{ reservation.check_out|date:"j M" }} are listed. The old room goes to housekeeping.{% else %}Rooms free for the whole stay.{% endif %}
+            {% if move_nights %}Affects {{ move_nights }} night{{ move_nights|pluralize }}.{% endif %}
+            If the hotel moves the guest, they never pay more and a cheaper room is credited. If the guest asks, the rate difference is charged or credited.
+        </p>
+        {% if move_options %}
+        <div class="grid sm:grid-cols-2 gap-2">
+            {% if rooms|length > 1 %}
+            <select id="move-from" class="select">{% for room in rooms %}<option value="{{ room.pk }}">From room {{ room.room_number }}</option>{% endfor %}</select>
+            {% else %}<input type="hidden" id="move-from" value="{{ rooms.0.pk }}">{% endif %}
+            <select id="move-to" class="select">
+                {% for o in move_options %}<option value="{{ o.room.pk }}" data-diff="{{ o.difference }}">Room {{ o.room.room_number }} — {{ o.room.room_type.type_name|default:"Room" }} · GH₵{{ o.rate|floatformat:0 }}/night{% if o.difference > 0 %} (+{{ o.difference|floatformat:0 }}){% elif o.difference < 0 %} ({{ o.difference|floatformat:0 }}){% endif %}</option>{% endfor %}
+            </select>
+            <select id="move-reason" class="select">
+                <option value="hotel">Hotel's decision (fault, repairs, overbooking)</option>
+                <option value="guest">Guest asked to move</option>
+            </select>
+            <input id="move-note" class="input" maxlength="200" placeholder="Note, e.g. AC broken in {{ rooms.0.room_number }}">
+        </div>
+        <button class="btn btn-primary btn-sm mt-3" id="btn-move" onclick="moveRoom()"><span class="material-symbols-outlined text-base">swap_horiz</span> Move guest</button>
+        {% else %}
+        <p class="text-sm text-on-surface-variant">No other room is free{% if reservation.status == 'Checked_In' %} and ready{% endif %} for these dates right now.</p>
+        {% endif %}
     </div>
     {% endif %}
 
@@ -226,6 +251,7 @@
                         <span class="badge {% if invoice.status == 'paid' %}badge-success{% elif invoice.status == 'partial' %}badge-warning{% elif invoice.status == 'void' %}badge-error{% else %}badge-outline{% endif %}">{{ invoice.status|title }}</span>
                     </div>
                 </div>
+                <a href="{% url 'invoice_folio' invoice_id=invoice.id %}" class="btn btn-outline btn-sm mb-4"><span class="material-symbols-outlined text-base">receipt_long</span> Itemised bill</a>
                 {% else %}
                 <p class="text-sm text-on-surface-variant bg-surface-container rounded-xl p-4 mb-4">No invoice issued for this reservation yet.</p>
                 {% endif %}
@@ -237,16 +263,28 @@
                         {% for payment in payments %}
                         <div class="flex items-center justify-between py-2 border-b border-outline-variant/10">
                             <div>
-                                <p class="text-sm font-medium text-on-surface">GH₵{{ payment.amount|floatformat:2 }}</p>
-                                <p class="text-xs text-on-surface-variant">{{ payment.method|title }} • {{ payment.payment_date|date:"M d, Y" }}</p>
+                                <p class="text-sm font-medium text-on-surface">{% if payment.is_refund %}Refund GH₵{{ payment.amount|floatformat:2|cut:"-" }}{% else %}GH₵{{ payment.amount|floatformat:2 }}{% endif %}</p>
+                                <p class="text-xs text-on-surface-variant">{{ payment.get_method_display }} • {{ payment.payment_date|date:"M d, Y" }}</p>
                             </div>
-                            <span class="badge {% if payment.status == 'success' %}badge-success{% elif payment.status == 'failed' %}badge-error{% else %}badge-warning{% endif %}">{{ payment.status|title }}</span>
+                            <div class="flex items-center gap-2">
+                                <span class="badge {% if payment.status == 'success' %}badge-success{% elif payment.status == 'failed' %}badge-error{% else %}badge-warning{% endif %}">{{ payment.status|title }}</span>
+                                {% if payment.status == 'success' %}<a class="text-xs text-primary font-semibold" href="{% url 'receipt' payment_id=payment.pk %}">Receipt</a>{% endif %}
+                            </div>
                         </div>
                         {% endfor %}
                     </div>
                 </div>
                 {% endif %}
             </section>
+
+            {% if room_moves %}
+            <section class="card card-body">
+                <h2 class="font-headline-md text-headline-md text-on-surface font-bold mb-2">Room changes</h2>
+                {% for m in room_moves %}
+                <p class="text-sm py-1">{{ m.moved_at|date:"j M H:i" }}: room {{ m.from_room.room_number|default:"?" }} → {{ m.to_room.room_number|default:"?" }} · {% if m.reason == 'hotel' %}hotel's decision{% else %}guest's request{% endif %}{% if m.rate_difference %} · {{ m.nights_affected }} night{{ m.nights_affected|pluralize }} × GH₵{{ m.rate_difference|floatformat:2 }}{% endif %}{% if m.note %} · “{{ m.note }}”{% endif %}{% if is_staff and m.moved_by %} · by {{ m.moved_by.staff_name }}{% endif %}</p>
+                {% endfor %}
+            </section>
+            {% endif %}
 
             <!-- Help card -->
             <section class="card card-body">
@@ -374,31 +412,17 @@
         xhr.send(JSON.stringify({ reservation_id: reservationId, room_id: roomId }));
     }
 
-    function transferRoom() {
-        var select = document.getElementById('assign-room-select');
-        var roomId = select.value;
-        var feedback = document.getElementById('assign-feedback');
-        if (!roomId) {
-            feedback.textContent = 'Select a room first.';
-            feedback.className = 'text-xs mt-2 text-error';
-            return;
-        }
-        var xhr = new XMLHttpRequest();
-        xhr.open('POST', '{% url "staff_assign_room" %}', true);
-        xhr.setRequestHeader('Content-Type', 'application/json');
-        xhr.setRequestHeader('X-CSRFToken', StayHub.getCookie('csrftoken'));
-        xhr.onload = function() {
-            var data = JSON.parse(xhr.responseText);
-            if (xhr.status >= 400) {
-                feedback.textContent = data.detail || 'Transfer failed';
-                feedback.className = 'text-xs mt-2 text-error';
-                return;
-            }
-            feedback.textContent = 'Transferred to new room.';
-            feedback.className = 'text-xs mt-2 text-success';
-            window.setTimeout(function() { window.location.reload(); }, 600);
-        };
-        xhr.send(JSON.stringify({ reservation_id: reservationId, room_id: roomId }));
+    function moveRoom() {
+        var from = document.getElementById('move-from').value;
+        var to = document.getElementById('move-to');
+        var reason = document.getElementById('move-reason').value;
+        var label = to.options[to.selectedIndex].text;
+        StayHub.Modal.open({ title: 'Move guest?', body: 'Move this booking to ' + label + '?', confirmText: 'Move', cancelText: 'Cancel' })
+            .then(function (ok) {
+                if (ok) runStaffAction('{% url "staff_move_room" %}', 'Moving', 'btn-move', {
+                    from_room_id: from, to_room_id: to.value, reason: reason, note: document.getElementById('move-note').value
+                });
+            });
     }
     {% endif %}
 </script>
