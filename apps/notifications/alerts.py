@@ -20,6 +20,11 @@ def notify_hotel(hotel_id, message, roles=("receptionist", "manager"), kind=T.GU
     ])
 
 
+def notify_staff(staff, message, link="", kind=T.GUEST_REQUEST):
+    """One staff member."""
+    return Notification.objects.create(user=staff, notification_type=kind, message=message[:1000], link=link[:300])
+
+
 def notify_guest(guest, message, link="", kind=T.STAY_UPDATE):
     """One guest (apps.guests.Guest). Silently skipped when there is no guest."""
     if guest is None:

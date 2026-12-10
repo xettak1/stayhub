@@ -131,7 +131,7 @@
 {% endif %}
 {% endblock %}
 </head>
-<body class="bg-surface font-body-md text-on-surface antialiased {% block body_class %}{% endblock %}">
+<body class="bg-surface font-body-md text-on-surface antialiased {% block body_class %}{% endblock %}" data-live="{% block live %}notify{% endblock %}">
 
 {% block content %}{% endblock %}
 
@@ -172,5 +172,6 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 {% block extra_scripts %}{% endblock %}
+{% if user.is_authenticated %}{% include "frontend/components/_live.html" %}{% endif %}
 </body>
 </html>

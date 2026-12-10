@@ -84,7 +84,7 @@ def respond(complaint, status, response="", actor=None, send_to_maintenance=Fals
                 complaint.hotel_id,
                 f"{'URGENT ' if complaint.urgent else ''}Repair needed in room {complaint.room.room_number} "
                 f"(guest complaint, {complaint.get_category_display()}): {complaint.description[:140]}",
-                roles=("housekeeping", "manager"), kind=Notification.NotificationType.REPAIR_TASK,
+                roles=("housekeeping", "labourer", "manager"), kind=Notification.NotificationType.REPAIR_TASK,
                 link=reverse("housekeeping_dashboard"),
             )
         _tell_guest(complaint, old_status, old_response, opened_task)
@@ -96,7 +96,8 @@ def _tell_guest(complaint, old_status, old_response, opened_task):
     replied = complaint.response and complaint.response != old_response
     if not (replied or opened_task or complaint.status != old_status):
         return
-    text = complaint.description if len(complaint.description) <= 60 else complaint.description[:57].rstrip() + "…"
+    text = complaint.description.strip().rstrip(".!")
+    text = text if len(text) <= 60 else text[:57].rstrip() + "…"
     about = f"your report “{text}”"
     if complaint.status == C.RESOLVED:
         headline = f"Resolved: {about}."
@@ -108,3 +109,20 @@ def _tell_guest(complaint, old_status, old_response, opened_task):
         headline = f"The hotel is looking into {about}."
     message = f"{headline} Hotel: “{complaint.response}”" if replied else headline
     notify_guest(complaint.guest, message, link=reverse("guest_stay") + "#complaints")
+
+
+def repair_finished(task):
+    """The repair a complaint was sent to is fixed: resolve the complaint and tell the guest.
+
+    Returns the complaints that were resolved.
+    """
+    resolved = []
+    for complaint in Complaint.objects.filter(maintenance=task).exclude(status=C.RESOLVED).select_related("guest"):
+        old_status, old_response = complaint.status, complaint.response
+        complaint.status = C.RESOLVED
+        complaint.response = "The repair is done. Please let us know if anything is still not right."
+        complaint.resolved_at = timezone.now()
+        complaint.save(update_fields=["status", "response", "resolved_at", "updated_at"])
+        _tell_guest(complaint, old_status, old_response, opened_task=False)
+        resolved.append(complaint)
+    return resolved

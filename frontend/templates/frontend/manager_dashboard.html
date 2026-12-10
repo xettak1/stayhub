@@ -2,6 +2,7 @@
 {% load humanize %}
 {% block title %}StayHub | Manager{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-20{% endblock %}
+{% block live %}refresh{% endblock %}
 {% block content %}
 {% include "frontend/components/_staff_sidebar.html" %}
 {% include "frontend/components/_staff_topbar.html" with title=hotel.hotel_name|default:"StayHub" subtitle="Manager · Hotel overview" icon="insights" %}

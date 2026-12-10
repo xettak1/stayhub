@@ -1793,16 +1793,39 @@ def staff_maintenance_update(request):
     if not is_global and task.room.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only update tasks at your hotel."}, status=403)
 
-    status = (payload.get("status") or "").strip().upper()
-    if status not in dict(Maintenance.MaintenanceStatus.choices):
-        return JsonResponse({"detail": "That repair status isn't allowed."}, status=400)
-    if status == Maintenance.MaintenanceStatus.CLOSED and not roles.can(request.user, roles.OVERSEE):
-        return JsonResponse({"detail": "Only a manager can sign off (close) a maintenance task."}, status=403)
-    task.status = status
-    if status in (Maintenance.MaintenanceStatus.RESOLVED, Maintenance.MaintenanceStatus.CLOSED):
-        task.resolve_date = timezone.localdate()
-    task.save(update_fields=["status", "resolve_date"])
-    return JsonResponse({"detail": f"Task for Room {task.room.room_number} marked {status.replace('_', ' ').title()}."})
+    from apps.rooms import repairs
+
+    try:
+        repairs.set_status(task, payload.get("status"), request.user)
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    return JsonResponse({"detail": f"Room {task.room.room_number}: {task.get_status_display().lower()}."})
+
+
+@require_http_methods(["POST"])
+def staff_maintenance_assign(request):
+    """Housekeeping / manager gives a repair job to a worker."""
+    ctx = _dashboard_context(request, roles.ASSIGN_REPAIRS)
+    if ctx is None:
+        return JsonResponse({"detail": "Only housekeeping or a manager can give out jobs."}, status=403)
+    is_global, hotel_id = ctx
+    payload = _payload_json(request)
+    if payload is None:
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
+    from apps.rooms import repairs
+    from apps.rooms.models import Maintenance
+
+    task = Maintenance.objects.select_related("room").filter(pk=payload.get("task_id")).first()
+    if task is None:
+        return JsonResponse({"detail": "Maintenance task not found."}, status=404)
+    if not is_global and task.room.hotel_id != hotel_id:
+        return JsonResponse({"detail": "You can only give out jobs at your hotel."}, status=403)
+    worker = Staff.objects.filter(pk=payload.get("worker_id")).first()
+    try:
+        repairs.assign(task, worker, request.user)
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    return JsonResponse({"detail": f"Room {task.room.room_number} job given to {repairs.worker_label(worker)}."})
 
 
 @require_http_methods(["POST"])
@@ -1824,10 +1847,12 @@ def staff_maintenance_report(request):
         return JsonResponse({"detail": "Room not found."}, status=404)
     if not is_global and room.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only report issues at your hotel."}, status=403)
-    issue = (payload.get("issue") or "").strip()
-    if len(issue) < 5:
-        return JsonResponse({"detail": "Describe the issue in a few words."}, status=400)
-    Maintenance.objects.create(room=room, hotel=room.hotel, issue=issue[:1000], staff=request.user)
+    from apps.rooms import repairs
+
+    try:
+        repairs.report(room, payload.get("issue"), request.user)
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"Issue logged for Room {room.room_number}."}, status=201)
 
 

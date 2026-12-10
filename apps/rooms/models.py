@@ -114,6 +114,11 @@ class Maintenance(models.Model):
         on_delete=models.CASCADE,       # room deleted → maintenance records gone too
         related_name="maintenance_records",
     )
+    # Who housekeeping gave the job to (a maid, plumber, electrician...); "staff" above is who reported it.
+    assigned_to = models.ForeignKey(
+        "accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_repairs",
+    )
+    assigned_at  = models.DateTimeField(null=True, blank=True)
     issue        = models.TextField()
     report_date  = models.DateField(auto_now_add=True)  # set automatically on creation
     resolve_date = models.DateField(null=True, blank=True)  # filled when resolved

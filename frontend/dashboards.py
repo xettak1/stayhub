@@ -277,8 +277,18 @@ def housekeeping_context(request):
     for room in to_clean:
         room.guest_arriving = room.pk in arriving_room_ids
     to_clean.sort(key=lambda r: (not r.guest_arriving, r.room_number))
-    tasks = scoped(Maintenance.objects.select_related("room", "staff"), user, "room__hotel_id")
+    tasks = scoped(Maintenance.objects.select_related("room", "staff", "assigned_to__department"), user, "room__hotel_id")
+    coordinator = roles.can(user, roles.ASSIGN_REPAIRS)
+    if not coordinator:
+        tasks = tasks.filter(assigned_to=user)  # a worker sees the jobs given to them
+    from apps.rooms import repairs
+
+    workers = []
+    if coordinator and getattr(user, "hotel_id", None):
+        workers = [(w, repairs.worker_label(w)) for w in repairs.workers(user.hotel_id)]
     return {
+        "coordinator": coordinator,
+        "workers": workers,
         "active": "dashboard",
         "to_clean": to_clean,
         "to_inspect": rooms.filter(status=Room.RoomStatus.AVAILABLE, housekeeping_status=Room.HousekeepingStatus.CLEAN)
