@@ -20,6 +20,7 @@
 </header>
 
 <main class="pt-24 pb-8 px-margin-mobile max-w-screen-xl mx-auto">
+    {% include "frontend/components/_payment_banner.html" %}
     <!-- Heading -->
     <section class="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
@@ -38,7 +39,7 @@
     <section class="space-y-4">
         {% for reservation in reservations %}
         <a href="{% url 'reservation_detail' reservation_id=reservation.id %}"
-           class="card card-body block transition-all duration-200 hover:shadow-lg hover:border-primary/40 active:scale-[0.99]">
+           class="card card-body block transition-all duration-200 hover:shadow-lg hover:border-primary/40 active:scale-[0.99]{% if request.GET.paid and request.GET.paid == reservation.id|stringformat:'s' %} ring-2 ring-green-600/50{% endif %}">
             <div class="flex items-center justify-between gap-3 mb-3">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-md">

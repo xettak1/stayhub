@@ -217,6 +217,35 @@ class PaystackBillingTests(TestCase):
 		self.assertEqual(self.invoice.reservation.status, Reservation.ReservationStatus.CONFIRMED)
 
 	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
+	def test_verify_accepts_real_checkout_references_and_points_to_bookings(self):
+		# Checkout references carry a random suffix: inv-<invoice>-<reservation>-<hex>.
+		self.invoice.reservation.status = Reservation.ReservationStatus.PENDING
+		self.invoice.reservation.save(update_fields=["status"])
+		reference = f"inv-{self.invoice.id}-{self.invoice.reservation_id}-7f288cc2"
+		with patch("apps.billing.views.requests.get", return_value=self._paystack_verify_response(reference, 50000)):
+			response = self.client.get(reverse("paystack_verify", args=[reference]))
+		self.assertEqual(response.status_code, 200)
+		body = response.json()
+		self.assertEqual(body["reservation_id"], self.invoice.reservation_id)
+		self.assertEqual(body["invoice_id"], self.invoice.id)
+		self.assertEqual(body["redirect_url"], f"{reverse('my_bookings')}?paid={self.invoice.reservation_id}")
+		self.invoice.reservation.refresh_from_db()
+		self.assertEqual(self.invoice.reservation.status, Reservation.ReservationStatus.CONFIRMED)
+
+		bookings = self.client.get(body["redirect_url"])
+		self.assertContains(bookings, "Payment received")
+		self.assertContains(bookings, f"#{self.invoice.reservation_id}")
+
+	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
+	def test_verify_sends_desk_staff_to_the_reservations_list(self):
+		reference = f"inv-{self.invoice.id}-{self.invoice.reservation_id}-abcd1234"
+		client = self.staff_client("receptionist", self.hotel)
+		with patch("apps.billing.views.requests.get", return_value=self._paystack_verify_response(reference, 50000)):
+			response = client.get(reverse("paystack_verify", args=[reference]))
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(response.json()["redirect_url"].startswith(reverse("staff_reservations") + "?paid="))
+
+	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
 	def test_paystack_verify_records_balance_due_after_partial_payment(self):
 		# The guest already paid GH₵200 by cash, so the Paystack charge is only
 		# for the GH₵300 balance. The callback must record it even though the

@@ -1118,6 +1118,9 @@ def create_booking(request):
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
         return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
+    # A signed-in guest books for themself, so they can pay for (and see) it.
+    if request.user.is_authenticated and not roles.is_staff_member(request.user) and isinstance(payload, dict):
+        payload["guest_email"] = request.user.email
     try:
         result = place_booking(payload, actor=request.user)
     except BookingError as exc:

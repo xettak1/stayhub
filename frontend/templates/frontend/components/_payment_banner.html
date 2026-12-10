@@ -1,0 +1,15 @@
+{% comment %}Shown after a Paystack payment returns: ?paid=<reservation id>[&conflict=1].{% endcomment %}
+{% if request.GET.paid %}
+<div role="status" class="mb-6 flex items-start gap-3 rounded-xl border p-4 {% if request.GET.conflict %}border-error/30 bg-error/10{% else %}border-green-600/30 bg-green-600/10{% endif %}">
+  <span class="material-symbols-outlined {% if request.GET.conflict %}text-error{% else %}text-green-700{% endif %}">{% if request.GET.conflict %}error{% else %}check_circle{% endif %}</span>
+  <div>
+    {% if request.GET.conflict %}
+    <p class="font-semibold text-on-surface">Payment received, but the room was taken</p>
+    <p class="text-sm text-on-surface-variant">Booking #{{ request.GET.paid }} was paid after its hold ran out and someone else booked the room. The hotel will contact you about a refund or another room.</p>
+    {% else %}
+    <p class="font-semibold text-on-surface">Payment received</p>
+    <p class="text-sm text-on-surface-variant">Booking #{{ request.GET.paid }} is paid. You'll find it below.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

@@ -3,7 +3,7 @@ import hmac
 import json
 import logging
 from decimal import Decimal
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 import requests
 from django.conf import settings
@@ -160,8 +160,8 @@ def verify_paystack_payment(request, reference):
         payment_recorded = False
         booking_confirmed = False
         room_conflict = False
+        invoice_id, reservation_id = booking_payments.parse_reference(reference)
         if status == "success" and amount > 0:
-            invoice_id, reservation_id = booking_payments.parse_reference(reference)
             if invoice_id and Invoice.objects.filter(pk=invoice_id, reservation_id=reservation_id).exists():
                 outcome = booking_payments.apply_payment(
                     invoice_id, amount, Payment.PaymentMethod.PAYSTACK,
@@ -184,10 +184,22 @@ def verify_paystack_payment(request, reference):
             "gateway_response": payment_data.get("gateway_response"),
             "booking_confirmed": booking_confirmed,
             "room_conflict": room_conflict,
+            "invoice_id": invoice_id,
+            "reservation_id": reservation_id,
+            "redirect_url": _after_payment_url(request.user, reservation_id, room_conflict),
         })
     except requests.RequestException as exc:
         logger.warning("Paystack verify failed for %s: %s", reference, exc)
         return JsonResponse({"detail": "We couldn't reach Paystack to confirm the payment. Please refresh this page in a moment."}, status=503)
+
+
+def _after_payment_url(user, reservation_id, room_conflict=False):
+	"""Where the browser goes once Paystack confirms: the payer's bookings list."""
+	name = "staff_reservations" if roles.is_staff_member(user) else "my_bookings"
+	params = {"paid": reservation_id or ""}
+	if room_conflict:
+		params["conflict"] = 1
+	return f"{reverse(name)}?{urlencode(params)}"
 
 
 def _can_pay_invoice(user, invoice):

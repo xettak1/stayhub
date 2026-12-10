@@ -588,13 +588,9 @@
     var reference = params.get('reference') || params.get('trxref');
     if (!reference) return;
     verifyPayment(reference)
-      .then(function () {
-        var parts = reference.split('-');
-        if (parts.length !== 3 || parts[0] !== 'inv') throw new Error('Invalid payment reference.');
-        var url = new URL('{% url "reservation_confirmed" %}', window.location.origin);
-        url.searchParams.set('invoice_id', parts[1]);
-        url.searchParams.set('reservation_id', parts[2]);
-        window.location.replace(url.toString());
+      .then(function (payment) {
+        // The server matched the reference to the booking; go to the bookings list.
+        window.location.replace((payment && payment.redirect_url) || '{% url "staff_reservations" %}');
       })
       .catch(function (e) {
         if (window.StayHub) StayHub.Toast.error(e.message);

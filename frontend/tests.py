@@ -750,7 +750,12 @@ class StaffDashboardOperationsTests(TestCase):
     def _make_reservation(self, status="Pending"):
         return Reservation.objects.create(
             guest=self.guest, hotel=self.hotel, status=status,
-            check_in=timezone.now() - timezone.timedelta(hours=1),
+            # An hour ago, but never before midnight: the desk lists today's arrivals,
+            # so a run just after midnight must not push check-in to yesterday.
+            check_in=max(
+                timezone.now() - timezone.timedelta(hours=1),
+                timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0),
+            ),
             check_out=timezone.now() + timezone.timedelta(days=1),
         )
 

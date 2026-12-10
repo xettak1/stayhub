@@ -153,7 +153,8 @@
                     </div>
                     <div>
                         <label class="label">Email Address</label>
-                        <input id="guest-email" class="input" type="email" placeholder="guest@example.com" value="{{ user_email }}">
+                        <input id="guest-email" class="input" type="email" placeholder="guest@example.com" value="{{ user_email }}"{% if user.is_authenticated and not is_staff %} readonly aria-describedby="guest-email-note"{% endif %}>
+                        {% if user.is_authenticated and not is_staff %}<p id="guest-email-note" class="text-xs text-on-surface-variant mt-1">Bookings are made under your account's email.</p>{% endif %}
                     </div>
                     <div>
                         <label class="label">Phone Number</label>
@@ -410,13 +411,9 @@
         const status = document.getElementById('room-status');
         if (status) status.innerHTML = '<span class="skeleton skeleton-text" style="display:inline-block;width:220px;height:16px"></span>';
         try {
-            await verifyPayment(reference);
-            const parts = reference.split('-');
-            if (parts.length !== 3 || parts[0] !== 'inv') throw new Error('Invalid payment reference.');
-            const url = new URL('{% url "reservation_confirmed" %}', window.location.origin);
-            url.searchParams.set('invoice_id', parts[1]);
-            url.searchParams.set('reservation_id', parts[2]);
-            window.location.replace(url.toString());
+            const payment = await verifyPayment(reference);
+            // The server matched the reference to the booking; go to Bookings.
+            window.location.replace(payment.redirect_url || '{% url "my_bookings" %}');
             return true;
         } catch (error) {
             if (window.StayHub) StayHub.Toast.error(error.message);
