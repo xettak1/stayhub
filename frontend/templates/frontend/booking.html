@@ -126,9 +126,11 @@
                     <button class="btn btn-ghost" onclick="goToStep(1)">
                         <span class="material-symbols-outlined">arrow_back</span> Back
                     </button>
-                    <button class="btn btn-primary flex-1" id="continue-to-details" disabled onclick="goToStep(3)">
-                        Continue to Guest Details
-                        <span class="material-symbols-outlined">arrow_forward</span>
+                </div>
+                <!-- Mobile: once a room is chosen, Next floats above the bottom navigation. -->
+                <div id="room-next-floating" class="hidden md:hidden fixed right-4 bottom-24 z-40">
+                    <button type="button" onclick="goToStep(3)" class="btn btn-primary rounded-full shadow-2xl px-6 h-14">
+                        Next <span class="material-symbols-outlined">arrow_forward</span>
                     </button>
                 </div>
             </section>
@@ -483,6 +485,10 @@
 
     // Step navigation
     function goToStep(step) {
+        if (step >= 3 && !getSelectedRoom()) {
+            step = 2;
+            if (window.StayHub) StayHub.Toast.error('Choose a room first.');
+        }
         bookingState.currentStep = step;
         // Hide all sections
         document.querySelectorAll('[id^="section-"]').forEach(s => s.classList.add('hidden'));
@@ -562,15 +568,10 @@
         document.getElementById('review-tax').textContent = formatCurrency(tax);
         document.getElementById('review-total').textContent = formatCurrency(total);
 
-        // Enable/disable continue button
-        const continueBtn = document.getElementById('continue-to-details');
-        if (continueBtn) {
-            continueBtn.disabled = !room;
-            if (room) {
-                continueBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-            } else {
-                continueBtn.classList.add('opacity-50', 'cursor-not-allowed');
-            }
+        // Mobile floating Next: only on the room step, once a room is chosen.
+        const floatingNext = document.getElementById('room-next-floating');
+        if (floatingNext) {
+            floatingNext.classList.toggle('hidden', !(room && bookingState.currentStep === 2));
         }
     }
 
@@ -589,7 +590,7 @@
             const price = room.room_type?.price_per_night || '0';
             const imgSrc = room.image || '';
             return `
-                <button type="button" data-room-id="${room.id}"
+                <div role="button" tabindex="0" aria-pressed="${isSelected}" data-room-id="${room.id}"
                     class="relative text-left overflow-hidden rounded-xl border-2 transition-all duration-300 cursor-pointer
                     ${isSelected ? 'border-primary ring-2 ring-primary/20' : 'border-outline-variant hover:border-primary/50'}">
                     <div class="aspect-[16/9] relative overflow-hidden ${imgSrc ? '' : 'bg-gradient-to-br from-primary-container/20 to-secondary-container/30'}">
@@ -612,16 +613,28 @@
                             </div>
                         </div>
                         ${room.room_type?.description ? `<p class="mt-2 text-xs text-on-surface-variant line-clamp-2">${escapeHtml(room.room_type.description)}</p>` : ''}
+                        ${isSelected ? `<div class="hidden md:block mt-4"><button type="button" data-room-next class="btn btn-primary w-full">
+                            Next <span class="material-symbols-outlined">arrow_forward</span>
+                        </button></div>` : ''}
                     </div>
-                </button>
+                </div>
             `;
         }).join('');
 
-        grid.querySelectorAll('[data-room-id]').forEach((button) => {
-            button.addEventListener('click', () => {
-                bookingState.selectedRoom = Number(button.getAttribute('data-room-id'));
+        grid.querySelectorAll('[data-room-id]').forEach((card) => {
+            const choose = () => {
+                bookingState.selectedRoom = Number(card.getAttribute('data-room-id'));
                 renderRooms();
                 updateSummary();
+            };
+            card.addEventListener('click', (event) => {
+                if (event.target.closest('[data-room-next]')) { goToStep(3); return; }
+                choose();
+            });
+            card.addEventListener('keydown', (event) => {
+                if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+                event.preventDefault();
+                choose();
             });
         });
     }
@@ -645,7 +658,10 @@
             const data = await StayHub.readJSON(response);
             if (!response.ok) throw new Error(data.detail || 'Failed to load rooms.');
             bookingState.rooms = data.results || [];
-            bookingState.selectedRoom = bookingState.rooms[0]?.id || null;
+            // Keep the guest's choice if it is still available; never pick for them.
+            if (!bookingState.rooms.some((room) => room.id === bookingState.selectedRoom)) {
+                bookingState.selectedRoom = null;
+            }
             renderRooms();
             updateSummary();
         } catch (error) {
