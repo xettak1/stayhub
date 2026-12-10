@@ -5,10 +5,11 @@ from decimal import Decimal
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from apps.guests.models import Guest
+from apps.accounts.models import Staff
 from apps.hotels.models import Hotel
 from apps.reservations.models import Reservation
 from apps.rooms.models import Room, RoomType
@@ -45,8 +46,58 @@ class PaystackBillingTests(TestCase):
 			check_out=datetime(2027, 6, 4, 11, 0, tzinfo=timezone.utc),
 			status=Reservation.ReservationStatus.CONFIRMED,
 		)
-		self.invoice = Invoice.objects.create(reservation=reservation, total_amount=Decimal("500.00"))
+		self.invoice = Invoice.objects.create(hotel=hotel, reservation=reservation, total_amount=Decimal("500.00"))
 		self.room = room
+		self.hotel = hotel
+		guest.set_password("GuestPass123")
+		guest.save()
+		self.client.post(
+			reverse("api_login"),
+			data=json.dumps({"email": guest.guest_email, "password": "GuestPass123"}),
+			content_type="application/json",
+		)
+
+	def checkout(self, client=None):
+		return (client or self.client).post(
+			reverse("paystack_checkout"),
+			data=json.dumps({"invoice_id": self.invoice.id}),
+			content_type="application/json",
+		)
+
+	def staff_client(self, role, hotel):
+		email = f"{role}-{hotel.pk}@stayhub.local"
+		user = Staff.objects.create_user(username=email, email=email, password="Passw0rd!x",
+										 staff_name=role.title(), role=role, hotel=hotel)
+		client = Client()
+		client.force_login(user)
+		return client
+
+	def test_checkout_needs_sign_in(self):
+		self.assertEqual(self.checkout(Client()).status_code, 401)
+
+	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
+	def test_other_guest_cannot_start_checkout(self):
+		other = Guest.objects.create(guest_name="Other", guest_phone="+233209999999",
+									 guest_email="other-guest@stayhub.local", nationality="Ghanaian")
+		other.set_password("OtherPass123")
+		other.save()
+		client = Client()
+		client.post(reverse("api_login"), data=json.dumps({"email": other.guest_email, "password": "OtherPass123"}),
+					content_type="application/json")
+		with patch("apps.billing.views.requests.post") as mock_post:
+			self.assertEqual(self.checkout(client).status_code, 404)
+		mock_post.assert_not_called()
+
+	@override_settings(PAYSTACK_SECRET_KEY="test-secret")
+	def test_staff_checkout_is_limited_to_their_hotel_and_duties(self):
+		other_hotel = Hotel.objects.create(hotel_name="Elsewhere", hotel_email="else@example.com",
+										   hotel_address="2 Road", hotel_phone="+233200000009")
+		ok = Mock(ok=True)
+		ok.json.return_value = {"status": True, "data": {"authorization_url": "https://x", "reference": "r"}}
+		with patch("apps.billing.views.requests.post", return_value=ok):
+			self.assertEqual(self.checkout(self.staff_client("receptionist", self.hotel)).status_code, 201)
+			self.assertEqual(self.checkout(self.staff_client("receptionist", other_hotel)).status_code, 404)
+			self.assertEqual(self.checkout(self.staff_client("housekeeping", self.hotel)).status_code, 404)
 
 	@override_settings(PAYSTACK_SECRET_KEY="test-secret", PAYSTACK_RETURN_URL="http://testserver/booking/")
 	def test_paystack_checkout_initializes(self):

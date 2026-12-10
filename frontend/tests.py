@@ -34,10 +34,14 @@ class PublicJourneyTests(TestCase):
     def test_all_public_pages_render(self):
         for name in (
             "splash", "splash_page", "signin", "create_account",
-            "guest_home", "explore_stays", "hotel_details", "booking", "design_system",
+            "guest_home", "explore_stays", "hotel_details", "design_system",
         ):
             response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 200, name)
+
+    def test_booking_page_sends_visitors_to_sign_in_and_back(self):
+        response = self.client.get(reverse("booking") + "?hotel=3")
+        self.assertRedirects(response, reverse("signin") + "?next=%2Fbooking%2F%3Fhotel%3D3", fetch_redirect_response=False)
 
     def test_home_uses_the_signed_in_users_name(self):
         user = Staff.objects.create_user(
@@ -537,6 +541,7 @@ class WalkinBookingTests(TestCase):
 
     @override_settings(PAYSTACK_SECRET_KEY="sk_test_dummy")
     def test_mobile_money_checkout_payload(self):
+        self.client.force_login(self.receptionist)
         booking = self.client.post(
             reverse("create_booking"),
             data=json.dumps({

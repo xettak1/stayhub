@@ -190,6 +190,17 @@ def verify_paystack_payment(request, reference):
         return JsonResponse({"detail": "We couldn't reach Paystack to confirm the payment. Please refresh this page in a moment."}, status=503)
 
 
+def _can_pay_invoice(user, invoice):
+	"""The booking's own guest, or front-desk / billing staff at its hotel (admins anywhere)."""
+	if roles.is_staff_member(user):
+		if not (roles.can(user, roles.FRONT_DESK) or roles.can(user, roles.BILLING)):
+			return False
+		return is_global_user(user) or invoice.hotel_id == user.hotel_id
+	guest = invoice.reservation.guest if invoice.reservation else None
+	email = (getattr(user, "email", "") or "").lower()
+	return bool(guest and email and email == (guest.guest_email or "").lower())
+
+
 @require_http_methods(["POST"])
 def create_paystack_checkout(request):
 	try:
@@ -221,23 +232,16 @@ def create_paystack_checkout(request):
 			}, status=400)
 		mobile_money = {"phone": phone, "provider": provider}
 
+	if not request.user.is_authenticated:
+		return JsonResponse({"detail": "Please sign in to pay for this booking."}, status=401)
 	invoice = Invoice.objects.select_related("reservation", "reservation__guest").filter(pk=invoice_id).first()
-	if invoice is None:
+	# Someone else's invoice reads as missing, so invoice numbers can't be probed.
+	if invoice is None or not _can_pay_invoice(request.user, invoice):
 		return JsonResponse({"detail": "We couldn't find the invoice for this booking. Please go back and try again."}, status=404)
 	blocker = booking_payments.checkout_blocker(invoice)
 	if blocker:
 		return JsonResponse({"detail": blocker}, status=409)
 
-	# Walk-in mobile money bookings must stay within the staff member's own hotel.
-	if (
-		payment_method == "mobile_money"
-		and roles.is_staff_member(request.user)
-		and not is_global_user(request.user)
-		and invoice.hotel_id != request.user.hotel_id
-	):
-		return JsonResponse({
-			"detail": "You can only take walk-in bookings at your own hotel.",
-		}, status=403)
 
 	try:
 		data = _initialize_paystack_transaction(

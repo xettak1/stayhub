@@ -813,6 +813,9 @@ def hotel_details(request):
 
 def booking(request):
     """Booking configuration / reservation page."""
+    # Guests sign in before booking, so the hold they create is one they can pay.
+    if not request.user.is_authenticated:
+        return redirect(f"{reverse('signin')}?{urlencode({'next': request.get_full_path()})}")
     name = request.user.get_full_name().strip() if request.user.is_authenticated else "Guest"
     name = name or (request.user.staff_name if request.user.is_authenticated else "Guest")
     user_email = request.user.email if request.user.is_authenticated else ""

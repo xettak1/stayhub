@@ -353,8 +353,7 @@ class BookingAndPaymentTests(RoomTestBase):
         invoice = Invoice.objects.create(hotel=self.hotel, reservation=resv, total_amount=Decimal("100"),
                                          status=Invoice.InvoiceStatus.VOID)
         self.assertIsNotNone(booking_payments.checkout_blocker(invoice))
-        response = Client().post(reverse("paystack_checkout"), data=json.dumps({"invoice_id": invoice.pk}),
-                                 content_type="application/json")
+        response = self.post(self.staff("receptionist"), reverse("paystack_checkout"), {"invoice_id": invoice.pk})
         self.assertEqual(response.status_code, 409)
 
 

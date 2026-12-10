@@ -137,7 +137,10 @@
             if (!response.ok) throw new Error(data.detail || 'Sign in failed. Check your credentials.');
             feedback.textContent = data.detail || 'Sign in successful!';
             feedback.className = 'text-sm text-center min-h-5 text-primary';
-            window.location.href = data.redirect_url || '{% url "guest_home" %}';
+            // Return to the page that sent the guest here (same-site paths only).
+            const next = new URLSearchParams(window.location.search).get('next') || '';
+            const safeNext = next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '';
+            window.location.href = safeNext || data.redirect_url || '{% url "guest_home" %}';
         } catch (error) {
             feedback.textContent = error.message;
             feedback.className = 'text-sm text-center min-h-5 text-error';
