@@ -33,7 +33,25 @@ def stayhub_context(request):
         # Guests who are checked in get a "My stay" tab; templates call this
         # lazily, so other pages pay nothing for it.
         "guest_in_house": (lambda: _in_house(user)) if not roles.is_staff_member(user) else False,
+        # Unread count for the bell; counted once, only on pages that show the bell.
+        "unread_notifications": _once(lambda: _unread(user)),
     }
+
+
+def _once(fn):
+    cache = []
+
+    def value():
+        if not cache:
+            cache.append(fn())
+        return cache[0]
+    return value
+
+
+def _unread(user):
+    from apps.notifications.alerts import unread_count
+
+    return unread_count(user)
 
 
 def _in_house(user):

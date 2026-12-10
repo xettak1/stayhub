@@ -139,6 +139,14 @@ def record_refund(invoice, amount, method, actor=None, note=""):
             status=Payment.PaymentStatus.SUCCESS, recorded_by=_staff(actor), note=(note or "Refund")[:255],
         )
         ledger.recompute(invoice)
+        from django.urls import reverse
+
+        from apps.notifications.alerts import notify_guest
+
+        reservation = invoice.reservation
+        notify_guest(reservation.guest if reservation else None,
+                     f"The hotel refunded you GH₵{amount:,.2f} ({payment.get_method_display()}). Tap for the receipt.",
+                     link=reverse("receipt", args=[payment.pk]))
     return payment
 
 

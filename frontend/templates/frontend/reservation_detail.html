@@ -34,8 +34,18 @@
             <span class="badge {% if reservation.status == 'Confirmed' %}badge-success{% elif reservation.status == 'Pending' %}badge-warning{% elif reservation.status == 'Checked_In' %}badge-primary{% elif reservation.status == 'Checked_Out' %}badge-outline{% elif reservation.status == 'Cancelled' or reservation.status == 'No_Show' %}badge-error{% else %}badge-outline{% endif %} text-sm px-4 py-1.5">
                 {{ reservation.status|title }}
             </span>
-            <span class="text-sm text-on-surface-variant">Booked {{ reservation.booking_date|date:"M d, Y" }}</span>
+            <span class="text-sm text-on-surface-variant">Booked {{ reservation.booking_date|date:"M d, Y" }}{% if reservation.status == 'Cancelled' and reservation.cancelled_at %} · cancelled {% if reservation.cancelled_by == 'guest' %}by the guest{% elif reservation.cancelled_by == 'system' %}automatically (not paid in time){% else %}by the hotel{% endif %} on {{ reservation.cancelled_at|date:"M d, Y H:i" }}{% endif %}</span>
         </div>
+        {% if is_owner and reservation.status == 'Pending' %}
+        <div class="flex flex-wrap gap-3">
+            <button class="btn btn-outline text-error" id="btn-guest-cancel" type="button">
+                <span class="material-symbols-outlined">cancel</span>
+                Cancel booking
+            </button>
+        </div>
+        {% elif is_owner and reservation.status == 'Confirmed' %}
+        <p class="text-xs text-on-surface-variant max-w-xs">Need to cancel? This booking is paid, so please contact {{ reservation.hotel.hotel_name|default:"the hotel" }}{% if reservation.hotel.hotel_phone %} on <a class="text-primary font-semibold" href="tel:{{ reservation.hotel.hotel_phone }}">{{ reservation.hotel.hotel_phone }}</a>{% endif %} to arrange your refund.</p>
+        {% endif %}
         {% if can_manage_operations %}
         <div class="flex flex-wrap gap-3">
             {% if reservation.status == 'Confirmed' %}
@@ -426,4 +436,25 @@
     }
     {% endif %}
 </script>
+{% if is_owner and reservation.status == 'Pending' %}
+<script>
+(function () {
+  var btn = document.getElementById('btn-guest-cancel');
+  btn.addEventListener('click', function () {
+    if (!window.confirm('Cancel booking #{{ reservation.pk }}? You have not paid, so you will not be charged.')) return;
+    btn.disabled = true;
+    fetch('{% url "api_guest_cancel_booking" %}', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': StayHub.getCookie('csrftoken') },
+      body: JSON.stringify({ reservation_id: {{ reservation.pk }} })
+    }).then(function (r) {
+      return StayHub.readJSON(r).then(function (d) { if (!r.ok) throw new Error(d.detail || 'Could not cancel.'); return d; });
+    }).then(function (d) {
+      StayHub.Toast.success(d.detail);
+      setTimeout(function () { location.reload(); }, 900);
+    }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}

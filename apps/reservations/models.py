@@ -39,6 +39,10 @@ class Reservation(models.Model):
         default=ReservationStatus.PENDING,
     )
     booking_date     = models.DateTimeField(auto_now_add=True)  # when the booking was made
+    # Filled when it is cancelled: who did it ("guest", "staff" or "system" for an
+    # unpaid hold that lapsed), and when.
+    cancelled_at     = models.DateTimeField(null=True, blank=True)
+    cancelled_by     = models.CharField(max_length=10, blank=True, default="", db_default="")
 
     class Meta:
         db_table = "reservation"

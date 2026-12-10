@@ -73,7 +73,27 @@ def set_status(order, status, actor=None):
         if staff_or_none(actor):
             order.staff = actor
         order.save(update_fields=["status", "staff"])
+        if staff_or_none(actor):  # the guest cancelling their own order needs no message
+            _tell_guest(order)
     return order
+
+
+ORDER_MESSAGES = {
+    R.IN_PROGRESS: "Your {item} is being prepared.",
+    R.COMPLETED: "Your {item} has been delivered. Enjoy!",
+    R.CANCELLED: "The hotel cancelled your {item}; it has been taken off your bill.",
+}
+
+
+def _tell_guest(order):
+    from django.urls import reverse
+
+    from apps.notifications.alerts import notify_guest
+
+    text = ORDER_MESSAGES.get(order.status)
+    if text:
+        item = f"{order.service.service_name} × {order.quantity}" if order.quantity > 1 else order.service.service_name
+        notify_guest(order.resv.guest, text.format(item=item), link=reverse("guest_stay") + "#room-service")
 
 
 def cancel_by_guest(order):

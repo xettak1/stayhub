@@ -1,0 +1,9 @@
+{% comment %}Bell with unread count. Shown only to signed-in people.{% endcomment %}
+{% if user.is_authenticated %}
+{% with n=unread_notifications %}
+<a href="{% url 'notifications' %}" class="btn btn-icon btn-ghost relative" aria-label="Notifications{% if n %}, {{ n }} unread{% endif %}">
+  <span class="material-symbols-outlined" {% if n %}style="font-variation-settings: 'FILL' 1;"{% endif %}>notifications</span>
+  {% if n %}<span class="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-error text-white text-[10px] font-bold leading-[18px] text-center ring-2 ring-surface">{% if n > 9 %}9+{% else %}{{ n }}{% endif %}</span>{% endif %}
+</a>
+{% endwith %}
+{% endif %}

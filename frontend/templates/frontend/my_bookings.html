@@ -11,7 +11,8 @@
             </a>
             <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold tracking-tight">My Bookings</h1>
         </div>
-        <div class="flex items-center gap-4">
+        <div class="flex items-center gap-1">
+            {% include "frontend/components/_notif_bell.html" %}
             <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out">
                 <span class="material-symbols-outlined">logout</span>
             </a>

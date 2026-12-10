@@ -134,10 +134,25 @@ def move_room(reservation, from_room, to_room, reason, note="", actor=None):
                 f"Room change {from_room.room_number} → {to_room.room_number} · {nights} night{'s' if nights != 1 else ''} × {sign}GH₵{abs(difference):,.2f}",
                 difference, quantity=nights, service_date=start, nights=nights, taxable=True, actor=actor,
             )
-        return RoomMove.objects.create(
+        move = RoomMove.objects.create(
             resv=reservation, from_room=from_room, to_room=to_room, reason=reason, note=(note or "")[:255],
             nights_affected=nights, rate_difference=difference if nights else 0, moved_by=_staff(actor),
         )
+        bill = ""
+        if difference and nights:
+            bill = (f" Your bill went up by GH₵{difference * nights:,.2f}." if difference > 0
+                    else f" GH₵{-difference * nights:,.2f} was taken off your bill.")
+        _tell_guest(reservation, f"You've been moved from room {from_room.room_number} to room "
+                                 f"{to_room.room_number}.{bill}", "guest_stay" if in_house else "my_bookings")
+        return move
+
+
+def _tell_guest(reservation, message, page="guest_stay", anchor=""):
+    from django.urls import reverse
+
+    from apps.notifications.alerts import notify_guest
+
+    notify_guest(reservation.guest, message, link=reverse(page) + anchor)
 
 
 # ── Leaving early ───────────────────────────────────────────────
@@ -249,6 +264,10 @@ def approve_early_departure(request_obj, waive_fee=False, note="", actor=None):
         request_obj.handled_by = _staff(actor)
         request_obj.decided_at = timezone.now()
         request_obj.save()
+        fee = f" An early departure fee of GH₵{quote.fee:,.2f} applies." if quote.fee else ""
+        _tell_guest(reservation, f"Your early departure on {day:%a %d %b} is approved; your bill has been updated.{fee}"
+                                 + (f" “{request_obj.staff_note}”" if request_obj.staff_note else ""),
+                    anchor="#leave-early")
     return request_obj, quote
 
 
@@ -262,6 +281,8 @@ def decline_early_departure(request_obj, note="", actor=None):
     request_obj.handled_by = _staff(actor)
     request_obj.decided_at = timezone.now()
     request_obj.save()
+    _tell_guest(request_obj.resv, f"Your request to leave early wasn't approved. “{request_obj.staff_note}”",
+                anchor="#leave-early")
     return request_obj
 
 

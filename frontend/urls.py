@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 
-from . import finance_views, stay_views, views
+from . import finance_views, notification_views, stay_views, views
 
 urlpatterns = [
     # Public / Customer Pages
@@ -42,6 +42,7 @@ urlpatterns = [
     path("reservation-confirmed/", views.reservation_confirmed, name="reservation_confirmed"),
     path("api/reservations/<int:reservation_id>/status/", views.reservation_status, name="reservation_status"),
     path("bookings/", views.my_bookings, name="my_bookings"),
+    path("api/bookings/cancel/", views.api_guest_cancel_booking, name="api_guest_cancel_booking"),
     path("reservations/<int:reservation_id>/", views.reservation_detail, name="reservation_detail"),
     # Staff Dashboard Pages
     path("admin-dashboard/", views.admin_dashboard, name="admin_dashboard"),
@@ -73,6 +74,8 @@ urlpatterns = [
     path("staff-api/export/csv/", views.accountant_export, name="accountant_export"),
     path("staff-profile/", views.profile, name="staff_profile"),
     # During a stay: the guest's page and the staff who answer them
+    path("notifications/", notification_views.notifications, name="notifications"),
+    path("notifications/<int:notification_id>/", notification_views.notification_open, name="notification_open"),
     path("stay/", stay_views.guest_stay, name="guest_stay"),
     path("api/stay/room-service/", stay_views.api_stay_order, name="api_stay_order"),
     path("api/stay/room-service/cancel/", stay_views.api_stay_order_cancel, name="api_stay_order_cancel"),

@@ -9,11 +9,14 @@
       <a href="{% url 'guest_home' %}" class="btn btn-icon btn-ghost" aria-label="Back"><span class="material-symbols-outlined">arrow_back</span></a>
       <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold tracking-tight truncate">My Stay</h1>
     </div>
-    <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out"><span class="material-symbols-outlined">logout</span></a>
+    <div class="flex items-center gap-1">
+      {% include "frontend/components/_notif_bell.html" %}
+      <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out"><span class="material-symbols-outlined">logout</span></a>
+    </div>
   </div>
 </header>
 
-<main class="pt-24 pb-8 px-margin-mobile max-w-3xl mx-auto">
+<main class="pt-20 sm:pt-24 pb-8 px-margin-mobile max-w-6xl mx-auto">
 {% if not reservation %}
   <section class="card card-body text-center py-12">
     <span class="material-symbols-outlined text-5xl text-primary">hotel</span>
@@ -23,144 +26,204 @@
   </section>
 {% else %}
 
-  <!-- Your room -->
-  <section class="card overflow-hidden mb-5">
-    {% with first=rooms.0 %}
-    {% if first and first.image %}<img src="{% static first.image %}" alt="Room {{ first.room_number }}" class="w-full h-48 sm:h-64 object-cover">{% endif %}
-    {% endwith %}
-    <div class="p-5">
-      <p class="text-xs uppercase tracking-wider text-on-surface-variant">{{ hotel.hotel_name }}</p>
-      <h2 class="font-headline-lg-mobile text-headline-lg-mobile font-bold text-on-surface mt-1">
-        {% for room in rooms %}Room {{ room.room_number }}{% if not forloop.last %} & {% endif %}{% endfor %}
-      </h2>
-      <p class="text-on-surface-variant">{% for room, rate in room_rates %}{{ room.room_type.type_name|default:"Room" }} · GH₵{{ rate|floatformat:2|intcomma }}/night{% if not forloop.last %}; {% endif %}{% endfor %}</p>
-      <div class="grid grid-cols-3 gap-3 mt-4 text-center">
-        <div class="rounded-xl bg-surface-container p-3"><p class="text-[11px] uppercase text-on-surface-variant">Arrived</p><p class="font-semibold">{{ arrival|date:"D j M" }}</p></div>
-        <div class="rounded-xl bg-surface-container p-3"><p class="text-[11px] uppercase text-on-surface-variant">Check-out</p><p class="font-semibold">{{ departure|date:"D j M" }}</p></div>
-        <div class="rounded-xl bg-surface-container p-3"><p class="text-[11px] uppercase text-on-surface-variant">Nights left</p><p class="font-semibold">{% if leaving_today %}Leaving today{% else %}{{ nights_left }}{% endif %}</p></div>
-      </div>
-      <div class="flex flex-wrap gap-2 mt-4">
-        <a href="tel:{{ hotel.hotel_phone }}" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">call</span> Front desk</a>
-        <a href="#room-service" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">room_service</span> Room service</a>
-        <a href="#complaints" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">report</span> Report a problem</a>
-        <a href="#leave-early" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">event_busy</span> Leave early</a>
-        {% if invoice %}<a href="{% url 'invoice_folio' invoice_id=invoice.pk %}" class="btn btn-outline btn-sm"><span class="material-symbols-outlined text-base">receipt_long</span> My bill</a>{% endif %}
-      </div>
-    </div>
-  </section>
+  <div class="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
 
-  <!-- Bill at a glance -->
-  {% if invoice %}
-  <section class="card card-body mb-5">
-    <div class="flex items-center justify-between gap-3 flex-wrap">
-      <h3 class="font-headline-md text-headline-md font-bold text-primary">Your bill</h3>
-      <a href="{% url 'invoice_folio' invoice_id=invoice.pk %}" class="text-sm text-primary font-semibold">See every item →</a>
-    </div>
-    <div class="grid grid-cols-3 gap-3 mt-3 text-sm">
-      <div><p class="text-on-surface-variant text-xs">Total so far</p><p class="font-bold text-base sm:text-lg">GH₵{{ invoice.total_amount|floatformat:2|intcomma }}</p></div>
-      <div><p class="text-on-surface-variant text-xs">Paid</p><p class="font-bold text-base sm:text-lg">GH₵{{ paid|floatformat:2|intcomma }}</p></div>
-      <div>{% if credit %}<p class="text-on-surface-variant text-xs">We owe you</p><p class="font-bold text-base sm:text-lg text-green-700">GH₵{{ credit|floatformat:2|intcomma }}</p>
-           {% else %}<p class="text-on-surface-variant text-xs">To pay at check-out</p><p class="font-bold text-base sm:text-lg {% if invoice.balance_due > 0 %}text-error{% endif %}">GH₵{{ invoice.balance_due|floatformat:2|intcomma }}</p>{% endif %}</div>
-    </div>
-  </section>
-  {% endif %}
-
-  <!-- Room service -->
-  <section id="room-service" class="card card-body mb-5 scroll-mt-20">
-    <h3 class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-2"><span class="material-symbols-outlined">room_service</span> Room service</h3>
-    <p class="text-sm text-on-surface-variant mb-3">Order to your room. It's added to your bill (plus 12% VAT) and paid with everything else at check-out.</p>
-    {% regroup menu by category as groups %}
-    {% for group in groups %}
-      <p class="text-xs uppercase tracking-wider text-on-surface-variant mt-4 mb-1">{{ group.grouper|default:"Other" }}</p>
-      <div class="divide-y divide-outline-variant/15">
-      {% for item in group.list %}
-        <div class="py-3 flex items-center gap-2 sm:gap-3">
-          <div class="flex-1 min-w-0"><p class="font-medium">{{ item.service_name }}</p><p class="text-xs text-on-surface-variant">{% if item.price %}GH₵{{ item.price|floatformat:2|intcomma }}{% else %}Free{% endif %}</p></div>
-          <input type="number" min="1" max="20" value="1" class="input h-10 text-center shrink-0" style="width:4rem" aria-label="How many {{ item.service_name }}" data-qty="{{ item.pk }}">
-          <button class="btn btn-primary btn-sm" data-order="{{ item.pk }}" data-name="{{ item.service_name }}">Order</button>
+  <!-- Left: the stay at a glance -->
+  <div class="space-y-5 lg:sticky lg:top-20">
+    <section class="card overflow-hidden">
+      {% with first=rooms.0 %}
+      {% if first and first.image %}<img src="{% static first.image %}" alt="Room {{ first.room_number }}" class="w-full h-40 sm:h-52 object-cover">{% endif %}
+      {% endwith %}
+      <div class="p-5">
+        <p class="text-xs uppercase tracking-wider text-on-surface-variant truncate">{{ hotel.hotel_name }}</p>
+        <div class="flex items-start justify-between gap-3 mt-1">
+          <div class="min-w-0">
+            <h2 class="font-headline-lg-mobile text-headline-lg-mobile font-bold text-on-surface">
+              {% for room in rooms %}Room {{ room.room_number }}{% if not forloop.last %} & {% endif %}{% endfor %}
+            </h2>
+            <p class="text-sm text-on-surface-variant">{% for room, rate in room_rates %}{{ room.room_type.type_name|default:"Room" }} · GH₵{{ rate|floatformat:2|intcomma }}/night{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+          </div>
+          <span class="badge badge-success shrink-0">Checked in</span>
         </div>
-      {% endfor %}
-      </div>
-    {% empty %}
-      <p class="text-sm text-on-surface-variant">This hotel hasn't put its menu online yet. Call the front desk to order.</p>
-    {% endfor %}
-    {% if menu %}<input id="order-note" class="input mt-3" maxlength="200" placeholder="Anything we should know? e.g. no ice, deliver after 8pm">{% endif %}
+        <div class="grid grid-cols-3 mt-4 rounded-xl bg-surface-container divide-x divide-outline-variant/30 text-center">
+          <div class="p-3"><p class="text-[11px] uppercase text-on-surface-variant">Arrived</p><p class="font-semibold text-sm whitespace-nowrap">{{ arrival|date:"D j M" }}</p></div>
+          <div class="p-3"><p class="text-[11px] uppercase text-on-surface-variant">Check-out</p><p class="font-semibold text-sm whitespace-nowrap">{{ departure|date:"D j M" }}</p></div>
+          <div class="p-3"><p class="text-[11px] uppercase text-on-surface-variant">Nights left</p><p class="font-semibold text-sm whitespace-nowrap">{% if leaving_today %}Today{% else %}{{ nights_left }}{% endif %}</p></div>
+        </div>
 
-    {% if my_orders %}
-    <p class="text-xs uppercase tracking-wider text-on-surface-variant mt-6 mb-1">Your orders</p>
-    <div class="divide-y divide-outline-variant/15">
-      {% for o in my_orders %}
-      <div class="py-2 flex items-center justify-between gap-3 text-sm">
-        <div class="min-w-0"><p class="font-medium">{{ o.service.service_name }} × {{ o.quantity }}</p><p class="text-xs text-on-surface-variant">{{ o.request_time|naturaltime }}{% if o.note %} · {{ o.note }}{% endif %}</p></div>
-        <div class="flex items-center gap-2 shrink-0">
-          <span class="badge {% if o.status == 'Completed' %}badge-success{% elif o.status == 'Cancelled' %}badge-error{% elif o.status == 'In_Progress' %}badge-primary{% else %}badge-warning{% endif %}">{% if o.status == 'Completed' %}Delivered{% else %}{{ o.get_status_display }}{% endif %}</span>
-          {% if o.status == 'Pending' %}<button class="btn btn-ghost btn-sm" data-cancel-order="{{ o.pk }}">Cancel</button>{% endif %}
+        <!-- Quick actions: same size tiles, one row -->
+        <div class="grid grid-cols-4 gap-2 mt-4">
+          <a href="tel:{{ hotel.hotel_phone }}" class="flex flex-col items-center gap-1 rounded-xl p-2 hover:bg-surface-container text-center">
+            <span class="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined">call</span></span>
+            <span class="text-[11px] font-semibold leading-tight">Call desk</span>
+          </a>
+          <button type="button" data-goto="room-service" class="flex flex-col items-center gap-1 rounded-xl p-2 hover:bg-surface-container text-center">
+            <span class="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined">room_service</span></span>
+            <span class="text-[11px] font-semibold leading-tight">Room service</span>
+          </button>
+          <button type="button" data-goto="complaints" class="flex flex-col items-center gap-1 rounded-xl p-2 hover:bg-surface-container text-center">
+            <span class="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined">report</span></span>
+            <span class="text-[11px] font-semibold leading-tight">Report a problem</span>
+          </button>
+          <button type="button" data-goto="leave-early" class="flex flex-col items-center gap-1 rounded-xl p-2 hover:bg-surface-container text-center">
+            <span class="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined">event_busy</span></span>
+            <span class="text-[11px] font-semibold leading-tight">Leave early</span>
+          </button>
         </div>
       </div>
-      {% endfor %}
-    </div>
+    </section>
+
+    {% if invoice %}
+    <section class="card card-body">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="font-headline-md text-headline-md font-bold text-primary">Your bill</h3>
+        <a href="{% url 'invoice_folio' invoice_id=invoice.pk %}" class="btn btn-ghost btn-sm text-primary"><span class="material-symbols-outlined text-base">receipt_long</span> Every item</a>
+      </div>
+      <dl class="mt-2 text-sm divide-y divide-outline-variant/20">
+        <div class="flex justify-between gap-3 py-2"><dt class="text-on-surface-variant">Total so far</dt><dd class="font-semibold whitespace-nowrap">GH₵{{ invoice.total_amount|floatformat:2|intcomma }}</dd></div>
+        <div class="flex justify-between gap-3 py-2"><dt class="text-on-surface-variant">Paid</dt><dd class="font-semibold whitespace-nowrap">GH₵{{ paid|floatformat:2|intcomma }}</dd></div>
+        {% if credit %}
+        <div class="flex justify-between gap-3 py-2"><dt class="font-semibold">We owe you</dt><dd class="font-bold text-base text-green-700 whitespace-nowrap">GH₵{{ credit|floatformat:2|intcomma }}</dd></div>
+        {% else %}
+        <div class="flex justify-between gap-3 py-2"><dt class="font-semibold">To pay at check-out</dt><dd class="font-bold text-base whitespace-nowrap {% if invoice.balance_due > 0 %}text-error{% endif %}">GH₵{{ invoice.balance_due|floatformat:2|intcomma }}</dd></div>
+        {% endif %}
+      </dl>
+    </section>
     {% endif %}
-  </section>
+  </div>
 
-  <!-- Complaints -->
-  <section id="complaints" class="card card-body mb-5 scroll-mt-20">
-    <h3 class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-2"><span class="material-symbols-outlined">report</span> Report a problem</h3>
-    <p class="text-sm text-on-surface-variant mb-3">Something not right? Tell us here. The front desk and the manager see it straight away and reply on this page.</p>
-    <label class="label" for="complaint-category">What is it about?</label>
-    <select id="complaint-category" class="select mb-3">
-      {% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
-    </select>
-    <label class="label" for="complaint-text">What's wrong?</label>
-    <textarea id="complaint-text" class="input min-h-[96px] py-2" maxlength="2000" placeholder="e.g. The air conditioning in my room is not cooling."></textarea>
-    <label class="flex items-center gap-2 mt-3 text-sm"><input type="checkbox" id="complaint-urgent" class="h-4 w-4"> It's urgent (safety, no water, can't get in)</label>
-    <button id="complaint-send" class="btn btn-primary mt-4"><span class="material-symbols-outlined text-base">send</span> Send to the front desk</button>
-
-    {% for c in complaints %}
-    {% if forloop.first %}<p class="text-xs uppercase tracking-wider text-on-surface-variant mt-6 mb-1">Your reports</p>{% endif %}
-    <div class="rounded-xl border border-outline-variant/30 p-3 mt-2">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <p class="font-medium text-sm">{{ c.get_category_display }}{% if c.urgent %} · <span class="text-error">urgent</span>{% endif %}</p>
-        <span class="badge {% if c.status == 'resolved' %}badge-success{% elif c.status == 'in_progress' %}badge-primary{% else %}badge-warning{% endif %}">{{ c.get_status_display }}</span>
-      </div>
-      <p class="text-sm mt-1">{{ c.description }}</p>
-      <p class="text-xs text-on-surface-variant mt-1">Sent {{ c.created_at|naturaltime }}</p>
-      {% if c.response %}<div class="mt-2 rounded-lg bg-primary/5 p-2 text-sm"><span class="font-semibold text-primary">Hotel:</span> {{ c.response }}</div>{% endif %}
+  <!-- Right: one task at a time -->
+  <div class="min-w-0">
+    <div id="stay-tabs" class="flex gap-1 p-1 rounded-xl bg-surface-container mb-4 scroll-mt-20" role="tablist">
+      <button type="button" role="tab" data-tab="room-service" class="flex-1 min-w-0 rounded-lg px-2 py-2 text-sm font-semibold flex items-center justify-center gap-1">
+        <span class="truncate"><span class="sm:hidden">Service</span><span class="hidden sm:inline">Room service</span></span>
+        {% if active_orders %}<span class="badge badge-primary">{{ active_orders }}</span>{% endif %}
+      </button>
+      <button type="button" role="tab" data-tab="complaints" class="flex-1 min-w-0 rounded-lg px-2 py-2 text-sm font-semibold flex items-center justify-center gap-1">
+        <span class="truncate">Problems</span>
+        {% if open_complaints %}<span class="badge badge-warning">{{ open_complaints }}</span>{% endif %}
+      </button>
+      <button type="button" role="tab" data-tab="leave-early" class="flex-1 min-w-0 rounded-lg px-2 py-2 text-sm font-semibold flex items-center justify-center gap-1">
+        <span class="truncate">Leave early</span>
+        {% if pending_departure %}<span class="badge badge-warning">1</span>{% endif %}
+      </button>
     </div>
-    {% endfor %}
-  </section>
 
-  <!-- Leaving early -->
-  <section id="leave-early" class="card card-body mb-5 scroll-mt-20">
-    <h3 class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-2"><span class="material-symbols-outlined">event_busy</span> Leaving early?</h3>
-    {% if pending_departure %}
-      <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 mt-2 text-sm text-amber-900">
-        You asked to leave on <strong>{{ pending_departure.new_departure|date:"l j F" }}</strong>. The front desk will confirm it and adjust your bill.
+    <!-- Room service -->
+    <section id="room-service" data-panel="room-service" role="tabpanel" class="card card-body">
+      {% if my_orders %}
+      <h3 class="text-xs uppercase tracking-wider text-on-surface-variant mb-1">Your orders</h3>
+      <div class="divide-y divide-outline-variant/15 mb-5">
+        {% for o in my_orders %}
+        <div class="py-2 flex items-center justify-between gap-3 text-sm">
+          <div class="min-w-0"><p class="font-medium">{{ o.service.service_name }} × {{ o.quantity }}</p><p class="text-xs text-on-surface-variant">{{ o.request_time|naturaltime }}{% if o.note %} · {{ o.note }}{% endif %}</p></div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="badge {% if o.status == 'Completed' %}badge-success{% elif o.status == 'Cancelled' %}badge-error{% elif o.status == 'In_Progress' %}badge-primary{% else %}badge-warning{% endif %}">{% if o.status == 'Completed' %}Delivered{% elif o.status == 'In_Progress' %}Preparing{% else %}{{ o.get_status_display }}{% endif %}</span>
+            {% if o.status == 'Pending' %}<button class="btn btn-ghost btn-sm" data-cancel-order="{{ o.pk }}">Cancel</button>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
       </div>
-      <button class="btn btn-outline btn-sm mt-3" id="departure-withdraw">Withdraw my request</button>
-    {% else %}
-      <p class="text-sm text-on-surface-variant">Tell us the day you want to leave and we'll adjust your bill.</p>
-      <ul class="text-xs text-on-surface-variant list-disc pl-5 mt-2 space-y-1">
-        <li>The nights you don't use come off your bill.</li>
-        {% if fee_nights %}<li>Like most hotels, we charge an early-departure fee of {{ fee_nights }} night{{ fee_nights|pluralize }} at your room rate (plus VAT). The front desk can waive it for emergencies.</li>{% endif %}
-        <li>If you've paid more than the new total, we refund the difference.</li>
-      </ul>
-      {% if leaving_today %}
-      <p class="text-sm mt-3">Your stay already ends today.</p>
-      {% else %}
-      <div class="grid sm:grid-cols-2 gap-3 mt-4">
-        <div><label class="label" for="departure-date">New check-out day</label>
-          <input type="date" id="departure-date" class="input" min="{{ today|date:'Y-m-d' }}" value="{{ today|date:'Y-m-d' }}"></div>
-        <div><label class="label" for="departure-reason">Reason (optional)</label>
-          <input id="departure-reason" class="input" maxlength="200" placeholder="e.g. change of plans"></div>
-      </div>
-      <div id="departure-quote" class="mt-3 text-sm rounded-xl bg-surface-container p-3 hidden"></div>
-      <button class="btn btn-primary mt-4" id="departure-send"><span class="material-symbols-outlined text-base">send</span> Tell the front desk</button>
       {% endif %}
-    {% endif %}
-    {% for d in departures %}
-      <p class="text-xs text-on-surface-variant mt-3">{{ d.decided_at|date:"j M" }}: leaving on {{ d.new_departure|date:"j M" }} — <strong>{{ d.get_status_display }}</strong>{% if d.staff_note %} · "{{ d.staff_note }}"{% endif %}{% if d.status == 'approved' %} · {{ d.unused_nights }} night{{ d.unused_nights|pluralize }} credited{% if d.fee_waived %}, fee waived{% elif d.fee_charged %}, fee GH₵{{ d.fee_charged|floatformat:2 }}{% endif %}{% endif %}</p>
-    {% endfor %}
-  </section>
+
+      <h3 class="font-headline-md text-headline-md font-bold text-primary">Order to your room</h3>
+      <p class="text-sm text-on-surface-variant">Added to your bill (plus 12% VAT) and paid at check-out.</p>
+      {% regroup menu by category as groups %}
+      {% if groups|length > 1 %}
+      <div class="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 py-3" role="group" aria-label="Menu sections">
+        <button type="button" class="chip shrink-0 rounded-full border border-outline-variant/40 px-3 py-1 text-sm font-semibold" data-cat="">All</button>
+        {% for group in groups %}<button type="button" class="chip shrink-0 rounded-full border border-outline-variant/40 px-3 py-1 text-sm" data-cat="{{ group.grouper|default:'Other' }}">{{ group.grouper|default:"Other"|title }}</button>{% endfor %}
+      </div>
+      {% endif %}
+      {% for group in groups %}
+      <div data-group="{{ group.grouper|default:'Other' }}">
+        <p class="text-xs uppercase tracking-wider text-on-surface-variant mt-3 mb-1">{{ group.grouper|default:"Other" }}</p>
+        <div class="divide-y divide-outline-variant/15">
+        {% for item in group.list %}
+          <div class="py-3 flex items-center gap-2">
+            <div class="flex-1 min-w-0"><p class="font-medium text-sm sm:text-base">{{ item.service_name }}</p><p class="text-xs text-on-surface-variant">{% if item.price %}GH₵{{ item.price|floatformat:2|intcomma }}{% else %}Free{% endif %}</p></div>
+            <div class="flex items-center rounded-full border border-outline-variant/40 shrink-0">
+              <button type="button" class="w-8 h-8 flex items-center justify-center text-primary" data-step="-1" data-for="{{ item.pk }}" aria-label="One less"><span class="material-symbols-outlined text-base">remove</span></button>
+              <input type="number" min="1" max="20" value="1" class="w-7 text-center bg-transparent text-sm font-semibold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" aria-label="How many {{ item.service_name }}" data-qty="{{ item.pk }}">
+              <button type="button" class="w-8 h-8 flex items-center justify-center text-primary" data-step="1" data-for="{{ item.pk }}" aria-label="One more"><span class="material-symbols-outlined text-base">add</span></button>
+            </div>
+            <button class="btn btn-primary btn-sm shrink-0" data-order="{{ item.pk }}" data-name="{{ item.service_name }}">Order</button>
+          </div>
+        {% endfor %}
+        </div>
+      </div>
+      {% empty %}
+        <p class="text-sm text-on-surface-variant mt-3">This hotel hasn't put its menu online yet. Call the front desk to order.</p>
+      {% endfor %}
+      {% if menu %}<input id="order-note" class="input mt-4" maxlength="200" placeholder="Note for the kitchen (optional), e.g. no ice">{% endif %}
+    </section>
+
+    <!-- Complaints -->
+    <section id="complaints" data-panel="complaints" role="tabpanel" class="card card-body hidden">
+      {% for c in complaints %}
+      {% if forloop.first %}<h3 class="text-xs uppercase tracking-wider text-on-surface-variant mb-1">Your reports</h3>{% endif %}
+      <div class="rounded-xl border border-outline-variant/30 p-3 mt-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <p class="font-medium text-sm">{{ c.get_category_display }}{% if c.urgent %} · <span class="text-error">urgent</span>{% endif %}</p>
+          <span class="badge {% if c.status == 'resolved' %}badge-success{% elif c.status == 'in_progress' %}badge-primary{% else %}badge-warning{% endif %}">{{ c.get_status_display }}</span>
+        </div>
+        <p class="text-sm mt-1">{{ c.description }}</p>
+        <p class="text-xs text-on-surface-variant mt-1">Sent {{ c.created_at|naturaltime }}</p>
+        {% if c.response %}<div class="mt-2 rounded-lg bg-primary/5 p-2 text-sm"><span class="font-semibold text-primary">Hotel:</span> {{ c.response }}</div>
+        {% else %}<p class="mt-2 text-xs text-on-surface-variant">Waiting for the hotel's reply. You'll get a notification.</p>{% endif %}
+      </div>
+      {% if forloop.last %}<hr class="my-5 border-outline-variant/30">{% endif %}
+      {% endfor %}
+
+      <h3 class="font-headline-md text-headline-md font-bold text-primary">Report a problem</h3>
+      <p class="text-sm text-on-surface-variant mb-3">The front desk and manager see it straight away. Their reply appears here and in your notifications.</p>
+      <label class="label" for="complaint-category">What is it about?</label>
+      <select id="complaint-category" class="select mb-3">
+        {% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+      </select>
+      <label class="label" for="complaint-text">What's wrong?</label>
+      <textarea id="complaint-text" class="input min-h-[96px] py-2" maxlength="2000" placeholder="e.g. The air conditioning in my room is not cooling."></textarea>
+      <label class="flex items-center gap-2 mt-3 text-sm"><input type="checkbox" id="complaint-urgent" class="h-4 w-4"> It's urgent (safety, no water, can't get in)</label>
+      <button id="complaint-send" class="btn btn-primary mt-4 w-full sm:w-auto"><span class="material-symbols-outlined text-base">send</span> Send to the front desk</button>
+    </section>
+
+    <!-- Leaving early -->
+    <section id="leave-early" data-panel="leave-early" role="tabpanel" class="card card-body hidden">
+      <h3 class="font-headline-md text-headline-md font-bold text-primary">Leaving early?</h3>
+      {% if pending_departure %}
+        <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 mt-2 text-sm text-amber-900">
+          You asked to leave on <strong>{{ pending_departure.new_departure|date:"l j F" }}</strong>. The front desk will confirm it and adjust your bill.
+        </div>
+        <button class="btn btn-outline btn-sm mt-3" id="departure-withdraw">Withdraw my request</button>
+      {% else %}
+        <p class="text-sm text-on-surface-variant">Tell us the day you want to leave and we'll adjust your bill.</p>
+        <ul class="text-xs text-on-surface-variant list-disc pl-5 mt-2 space-y-1">
+          <li>The nights you don't use come off your bill.</li>
+          {% if fee_nights %}<li>Like most hotels, we charge an early-departure fee of {{ fee_nights }} night{{ fee_nights|pluralize }} at your room rate (plus VAT). The front desk can waive it for emergencies.</li>{% endif %}
+          <li>If you've paid more than the new total, we refund the difference.</li>
+        </ul>
+        {% if leaving_today %}
+        <p class="text-sm mt-3">Your stay already ends today.</p>
+        {% else %}
+        <div class="grid sm:grid-cols-2 gap-3 mt-4">
+          <div><label class="label" for="departure-date">New check-out day</label>
+            <input type="date" id="departure-date" class="input" min="{{ today|date:'Y-m-d' }}" value="{{ today|date:'Y-m-d' }}"></div>
+          <div><label class="label" for="departure-reason">Reason (optional)</label>
+            <input id="departure-reason" class="input" maxlength="200" placeholder="e.g. change of plans"></div>
+        </div>
+        <div id="departure-quote" class="mt-3 text-sm rounded-xl bg-surface-container p-3 hidden"></div>
+        <button class="btn btn-primary mt-4 w-full sm:w-auto" id="departure-send"><span class="material-symbols-outlined text-base">send</span> Tell the front desk</button>
+        {% endif %}
+      {% endif %}
+      {% if departures %}
+      <h4 class="text-xs uppercase tracking-wider text-on-surface-variant mt-5 mb-1">Earlier requests</h4>
+      {% for d in departures %}
+        <p class="text-xs text-on-surface-variant mt-1">{{ d.decided_at|date:"j M" }}: leaving on {{ d.new_departure|date:"j M" }} · <strong>{{ d.get_status_display }}</strong>{% if d.staff_note %} · "{{ d.staff_note }}"{% endif %}{% if d.status == 'approved' %} · {{ d.unused_nights }} night{{ d.unused_nights|pluralize }} credited{% if d.fee_waived %}, fee waived{% elif d.fee_charged %}, fee GH₵{{ d.fee_charged|floatformat:2|intcomma }}{% endif %}{% endif %}</p>
+      {% endfor %}
+      {% endif %}
+    </section>
+  </div>
+  </div>
 {% endif %}
 </main>
 
@@ -172,6 +235,45 @@
 <script>
 (function () {
   var RID = {{ reservation.pk }};
+
+  // One section at a time; #room-service / #complaints / #leave-early pick it (notifications link here).
+  var tabs = document.querySelectorAll('[data-tab]'), panels = document.querySelectorAll('[data-panel]');
+  function show(name, scroll) {
+    if (!document.querySelector('[data-panel="' + name + '"]')) name = 'room-service';
+    panels.forEach(function (p) { p.classList.toggle('hidden', p.getAttribute('data-panel') !== name); });
+    tabs.forEach(function (t) {
+      var on = t.getAttribute('data-tab') === name;
+      t.setAttribute('aria-selected', on);
+      t.classList.toggle('bg-surface', on); t.classList.toggle('shadow-sm', on); t.classList.toggle('text-primary', on);
+      t.classList.toggle('text-on-surface-variant', !on);
+    });
+    try { sessionStorage.setItem('stayTab', name); } catch (e) {}
+    if (scroll) document.getElementById('stay-tabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.getAttribute('data-tab')); history.replaceState(null, '', '#' + t.getAttribute('data-tab')); }); });
+  document.querySelectorAll('[data-goto]').forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-goto'), true); history.replaceState(null, '', '#' + b.getAttribute('data-goto')); }); });
+  var saved = ''; try { saved = sessionStorage.getItem('stayTab') || ''; } catch (e) {}
+  show(location.hash.slice(1) || saved || 'room-service', !!location.hash);
+
+  // Menu sections
+  document.querySelectorAll('[data-cat]').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var cat = chip.getAttribute('data-cat');
+      document.querySelectorAll('[data-group]').forEach(function (g) { g.classList.toggle('hidden', !!cat && g.getAttribute('data-group') !== cat); });
+      document.querySelectorAll('[data-cat]').forEach(function (c) {
+        var on = c === chip; c.classList.toggle('bg-primary', on); c.classList.toggle('text-white', on); c.classList.toggle('font-semibold', on);
+      });
+    });
+  });
+  var firstChip = document.querySelector('[data-cat=""]'); if (firstChip) firstChip.click();
+
+  // Quantity − / +
+  document.querySelectorAll('[data-step]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var input = document.querySelector('[data-qty="' + b.getAttribute('data-for') + '"]');
+      input.value = Math.max(1, Math.min(20, (parseInt(input.value, 10) || 1) + Number(b.getAttribute('data-step'))));
+    });
+  });
   function post(url, payload) {
     return fetch(url, {
       method: 'POST',
