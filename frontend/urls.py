@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 
-from . import finance_views, notification_views, stay_views, views
+from . import finance_views, live, notification_views, stay_views, views
 
 urlpatterns = [
     # Public / Customer Pages
@@ -74,6 +74,7 @@ urlpatterns = [
     path("staff-api/export/csv/", views.accountant_export, name="accountant_export"),
     path("staff-profile/", views.profile, name="staff_profile"),
     # During a stay: the guest's page and the staff who answer them
+    path("api/live/", live.live, name="api_live"),
     path("notifications/", notification_views.notifications, name="notifications"),
     path("notifications/<int:notification_id>/", notification_views.notification_open, name="notification_open"),
     path("stay/", stay_views.guest_stay, name="guest_stay"),

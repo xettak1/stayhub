@@ -96,7 +96,8 @@ def _tell_guest(complaint, old_status, old_response, opened_task):
     replied = complaint.response and complaint.response != old_response
     if not (replied or opened_task or complaint.status != old_status):
         return
-    text = complaint.description if len(complaint.description) <= 60 else complaint.description[:57].rstrip() + "…"
+    text = complaint.description.strip().rstrip(".!")
+    text = text if len(text) <= 60 else text[:57].rstrip() + "…"
     about = f"your report “{text}”"
     if complaint.status == C.RESOLVED:
         headline = f"Resolved: {about}."

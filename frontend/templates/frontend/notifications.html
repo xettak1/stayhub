@@ -2,6 +2,7 @@
 {% load humanize %}
 {% block title %}StayHub | Notifications{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-24{% endblock %}
+{% block live %}refresh{% endblock %}
 {% block content %}
 {% if is_staff_page %}
 {% include "frontend/components/_staff_sidebar.html" %}

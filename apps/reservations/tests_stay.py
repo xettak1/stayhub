@@ -316,7 +316,7 @@ class GuestPagesTests(StayBase):
         self.assertNotContains(listing, "Not for Ama")
         note.refresh_from_db()
         self.assertTrue(note.is_read)
-        self.assertNotContains(client.get(reverse("guest_stay")), "unread")
+        self.assertNotContains(client.get(reverse("guest_stay")), "Notifications, 1 unread")
         opened = client.get(reverse("notification_open", args=[note.pk]))
         self.assertRedirects(opened, reverse("guest_stay") + "#complaints", fetch_redirect_response=False)
         foreign = other.notifications.get()
@@ -373,6 +373,56 @@ class GuestPagesTests(StayBase):
         desk_try = staff_client.post(reverse("api_guest_cancel_booking"), data=json.dumps({"reservation_id": theirs.pk}),
                                      content_type="application/json")
         self.assertEqual(desk_try.status_code, 403)
+
+
+class LiveUpdateTests(StayBase):
+    guest_client = GuestPagesTests.guest_client
+
+    def live(self, client, since=None):
+        url = reverse("api_live") + (f"?since={since}" if since is not None else "")
+        response = client.get(url)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def test_guest_gets_new_notifications_and_a_changed_fingerprint(self):
+        resv = self.book(self.r101, day(0, 1), day(2), S.CHECKED_IN)
+        service = Service.objects.create(hotel=self.hotel, service_name="Water", price="10.00")
+        client = self.guest_client()
+        first = self.live(client)
+        self.assertEqual((first["unread"], first["notes"]), (0, []))
+
+        order = orders.place_order(resv, service)
+        orders.set_status(order, ServiceRequest.RequestStatus.COMPLETED, self.staff("receptionist"))
+        second = self.live(client, first["latest_id"])
+        self.assertEqual(second["unread"], 1)
+        self.assertEqual(len(second["notes"]), 1)
+        self.assertIn("delivered", second["notes"][0]["message"])
+        self.assertNotEqual(second["sig"], first["sig"])
+        third = self.live(client, second["latest_id"])
+        self.assertEqual((third["notes"], third["sig"]), ([], second["sig"]))  # nothing new, nothing changed
+
+    def test_staff_fingerprint_follows_their_duties_and_hotel(self):
+        accountant, keeper = self.staff("accountant"), self.staff("housekeeping")
+        clients = {}
+        for user in (accountant, keeper):
+            clients[user.role] = Client()
+            clients[user.role].force_login(user)
+        before = {role: self.live(c)["sig"] for role, c in clients.items()}
+        Room.objects.filter(pk=self.r102.pk).update(housekeeping_status="DIRTY")
+        after = {role: self.live(c)["sig"] for role, c in clients.items()}
+        self.assertNotEqual(after["housekeeping"], before["housekeeping"])
+        self.assertEqual(after["accountant"], before["accountant"])  # rooms are not the accountant's work
+        Room.objects.create(hotel=self.other_hotel, room_type=RoomType.objects.create(
+            hotel=self.other_hotel, type_name="X", price_per_night="1"), room_number="9")
+        self.assertEqual(self.live(clients["housekeeping"])["sig"], after["housekeeping"])  # other hotel ignored
+
+    def test_signed_out_and_pages(self):
+        self.assertEqual(Client().get(reverse("api_live")).status_code, 401)
+        self.book(self.r101, day(0, 1), day(2), S.CHECKED_IN)
+        page = self.guest_client().get(reverse("guest_stay"))
+        self.assertContains(page, 'data-live="refresh"')
+        self.assertContains(page, reverse("api_live"))
+        self.assertNotContains(Client().get(reverse("signin")), reverse("api_live"))
 
 
 class IncomeStatementTests(StayBase):
