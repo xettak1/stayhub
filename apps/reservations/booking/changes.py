@@ -17,12 +17,20 @@ Leaving early (guest asks, front desk decides)
   * On approval the unused nights come off the bill and an early-departure
     fee of EARLY_DEPARTURE_FEE_NIGHTS nights (default 1) at the room rate is
     charged, never more than the nights given back. The desk may waive it.
-  * If the guest had paid more than the new total, accounts refunds the
-    difference (ledger.credit_due).
+  * If the guest had paid more than the new total, the difference goes back
+    through Paystack straight away when they paid online (billing.refunds);
+    anything else is left for accounts (ledger.credit_due).
+
+Changing their mind (staying on after all)
+  * The room stays held until EARLY_DEPARTURE_RETAKE_UNTIL (09:00) on the new
+    departure day. Until then the guest can take nights back, up to the
+    original check-out, if the room is still free.
+  * The nights are charged again at the room rate plus VAT. The early-departure
+    fee stays, but the front desk or manager can waive it for a genuine reason.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 
 from django.conf import settings
@@ -170,6 +178,7 @@ class EarlyDepartureQuote:
     fee: Decimal                # fee + VAT added (0 when waived)
     new_total: Decimal
     paid: Decimal
+    sent_to_paystack: Decimal = Decimal("0")
 
     @property
     def refund(self):
@@ -263,11 +272,20 @@ def approve_early_departure(request_obj, waive_fee=False, note="", actor=None):
         request_obj.staff_note = (note or "")[:255]
         request_obj.handled_by = _staff(actor)
         request_obj.decided_at = timezone.now()
+        request_obj.retake_until = retake_deadline(day)
         request_obj.save()
         fee = f" An early departure fee of GH₵{quote.fee:,.2f} applies." if quote.fee else ""
+        change_mind = ""
+        if request_obj.retake_until > timezone.now():
+            change_mind = (f" Changed your mind? Your room is kept for you until "
+                           f"{timezone.localtime(request_obj.retake_until):%H:%M on %a %d %b}.")
         _tell_guest(reservation, f"Your early departure on {day:%a %d %b} is approved; your bill has been updated.{fee}"
-                                 + (f" “{request_obj.staff_note}”" if request_obj.staff_note else ""),
+                                 + (f" “{request_obj.staff_note}”" if request_obj.staff_note else "") + change_mind,
                     anchor="#leave-early")
+    if invoice is not None and quote.refund:
+        from apps.billing import refunds
+
+        quote.sent_to_paystack = refunds.auto_refund(invoice, f"Left early on {day:%d %b}", actor=actor)
     return request_obj, quote
 
 
@@ -292,4 +310,142 @@ def withdraw_early_departure(request_obj):
     request_obj.status = EarlyDeparture.Status.WITHDRAWN
     request_obj.decided_at = timezone.now()
     request_obj.save(update_fields=["status", "decided_at"])
+    return request_obj
+
+
+# ── Changing their mind ─────────────────────────────────────────
+
+def retake_deadline(departure_day):
+    """When the held room is let go: EARLY_DEPARTURE_RETAKE_UNTIL on the departure day."""
+    hour, _, minute = str(getattr(settings, "EARLY_DEPARTURE_RETAKE_UNTIL", "09:00")).partition(":")
+    until = time(int(hour or 9), int(minute or 0))
+    return timezone.make_aware(datetime.combine(departure_day, until), timezone.get_current_timezone())
+
+
+def open_retake(reservation, now=None):
+    """The approved early departure the guest can still take back, or None."""
+    if reservation.status != S.CHECKED_IN:
+        return None
+    request_obj = reservation.early_departures.filter(status=EarlyDeparture.Status.APPROVED).order_by("-decided_at").first()
+    if request_obj is None or request_obj.retake_until is None or (now or timezone.now()) > request_obj.retake_until:
+        return None
+    if timezone.localdate(reservation.check_out) != request_obj.new_departure:
+        return None  # the stay changed again since
+    return request_obj
+
+
+@dataclass
+class RetakeQuote:
+    departure: object
+    nights: int
+    nightly_rate: Decimal
+    charge: Decimal             # room + VAT added back
+    new_total: Decimal
+    paid: Decimal
+
+    @property
+    def to_pay(self):
+        return max(Decimal("0"), self.new_total - self.paid)
+
+
+def quote_retake(request_obj, departure):
+    """What staying on until ``departure`` would cost. Raises BookingError."""
+    reservation = request_obj.resv
+    still_open = open_retake(reservation)
+    if still_open is None or still_open.pk != request_obj.pk:
+        raise BookingError("The time to change your mind has passed, so the room may already be someone else's. "
+                           "Ask the front desk whether you can stay on.")
+    current = timezone.localdate(reservation.check_out)
+    original = timezone.localdate(request_obj.original_check_out)
+    if departure is None or departure <= current:
+        raise BookingError(f"Pick a day after {current:%a %d %b}.", 400)
+    if departure > original:
+        raise BookingError(f"You can stay until your original check-out, {original:%a %d %b}. "
+                           "For longer, ask the front desk.", 400)
+    nights = (departure - current).days
+    stay = Stay(reservation.check_out, reservation.check_out + (departure - current))
+    for room in _rooms(reservation):
+        if not availability.is_free(room, stay, exclude=reservation):
+            raise BookingError(f"Sorry, room {room.room_number} has been booked by someone else for those nights.")
+    rate = sum((ledger.money(pricing.nightly_rate(room)) for room in _rooms(reservation)), Decimal("0"))
+    charge = ledger.money(rate * nights)
+    charge += ledger.tax_on(charge)
+    invoice = _invoice(reservation)
+    total = ledger.money(invoice.total_amount) if invoice else Decimal("0")
+    paid = ledger.amount_paid(invoice) if invoice else Decimal("0")
+    return RetakeQuote(departure=departure, nights=nights, nightly_rate=rate, charge=charge,
+                       new_total=total + charge, paid=paid)
+
+
+def retake(request_obj, departure, reason=""):
+    """The guest stays on after all: nights back on the bill, check-out moved out again."""
+    from django.urls import reverse
+
+    from apps.notifications.alerts import notify_hotel
+
+    with transaction.atomic():
+        reservation = Reservation.objects.select_for_update(of=("self",)).get(pk=request_obj.resv_id)
+        request_obj = EarlyDeparture.objects.select_for_update(of=("self",)).get(pk=request_obj.pk)
+        request_obj.resv = reservation
+        quote = quote_retake(request_obj, departure)
+        current = timezone.localdate(reservation.check_out)
+        invoice = _invoice(reservation)
+        if invoice is not None:
+            ledger.add_line(
+                invoice, K.ROOM, f"Stayed on after all · {quote.nights} night{'s' if quote.nights != 1 else ''} "
+                                 f"from {current:%d %b}",
+                quote.nightly_rate, quantity=quote.nights, service_date=current, nights=quote.nights, taxable=True,
+            )
+        reservation.check_out = reservation.check_out + (departure - current)
+        reservation.save(update_fields=["check_out"])
+        request_obj.status = EarlyDeparture.Status.RETAKEN
+        request_obj.retaken_at = timezone.now()
+        request_obj.retake_departure = departure
+        request_obj.retake_nights = quote.nights
+        request_obj.retake_charge = quote.charge
+        request_obj.retake_reason = (reason or "").strip()[:255]
+        request_obj.save()
+    rooms = ", ".join(room.room_number for room in _rooms(reservation))
+    why = f" Reason: “{request_obj.retake_reason}”." if request_obj.retake_reason else ""
+    fee = (f" They paid an early-departure fee of GH₵{request_obj.fee_charged:,.2f}; you can waive it if the reason is genuine."
+           if request_obj.fee_charged and not request_obj.fee_waived else "")
+    notify_hotel(reservation.hotel_id,
+                 f"{reservation.guest.guest_name} (room {rooms}) changed their mind and is staying until "
+                 f"{departure:%a %d %b}. GH₵{quote.charge:,.2f} was added to the bill.{why}{fee}",
+                 link=reverse("staff_guest_requests") + "?tab=departures")
+    _tell_guest(reservation, f"You're staying until {departure:%a %d %b}. GH₵{quote.charge:,.2f} was added to your bill"
+                             + (f"; GH₵{quote.to_pay:,.2f} is left to pay." if quote.to_pay else "."),
+                anchor="#leave-early")
+    return request_obj, quote
+
+
+def waive_retake_fee(request_obj, note="", actor=None):
+    """The guest stayed on after all and gave a genuine reason: give the early-departure fee back."""
+    if request_obj.status != EarlyDeparture.Status.RETAKEN:
+        raise BookingError("Only a guest who stayed on after all can have the fee waived here.")
+    if request_obj.fee_waived or not request_obj.fee_charged:
+        raise BookingError("There is no early-departure fee to waive.")
+    reservation = request_obj.resv
+    with transaction.atomic():
+        request_obj = EarlyDeparture.objects.select_for_update(of=("self",)).get(pk=request_obj.pk)
+        if request_obj.fee_waived:
+            raise BookingError("The fee was already waived.")
+        invoice = _invoice(reservation)
+        fee_lines = invoice.lines.filter(kind=K.EARLY_DEPARTURE_FEE) if invoice else None
+        if invoice is not None and fee_lines.exists():
+            fee = ledger.money(sum((line.amount for line in fee_lines), Decimal("0")))
+            if fee > 0:
+                ledger.add_line(invoice, K.EARLY_DEPARTURE_FEE, "Early departure fee waived (stayed on after all)",
+                                -fee, service_date=timezone.localdate(), taxable=True, actor=actor)
+        request_obj.fee_waived = True
+        request_obj.retake_fee_waived_by = _staff(actor)
+        if note:
+            request_obj.staff_note = note.strip()[:255]
+        request_obj.save(update_fields=["fee_waived", "retake_fee_waived_by", "staff_note"])
+    _tell_guest(reservation, f"Good news: the early-departure fee of GH₵{request_obj.fee_charged:,.2f} was waived."
+                             + (f" “{request_obj.staff_note}”" if note else ""), anchor="#leave-early")
+    if invoice is not None and ledger.credit_due(invoice) > 0:
+        from apps.billing import refunds
+
+        refunds.auto_refund(invoice, "Early departure fee waived", actor=actor)
     return request_obj

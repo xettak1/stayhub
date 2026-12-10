@@ -122,7 +122,7 @@ def record_refund(invoice, amount, method, actor=None, note=""):
     """
     from apps.billing import ledger
 
-    if method not in dict(Payment.PaymentMethod.choices) or method == Payment.PaymentMethod.PAYSTACK:
+    if method not in dict(Payment.PaymentMethod.choices):
         raise BookingError("Choose how the money was given back.", 400)
     try:
         amount = ledger.money(amount)
@@ -133,6 +133,8 @@ def record_refund(invoice, amount, method, actor=None, note=""):
         raise BookingError("Enter the amount refunded.", 400)
     if amount > owed:
         raise BookingError(f"The guest is owed GH₵{owed:,.2f}; you can't refund more than that.", 400)
+    if method == Payment.PaymentMethod.PAYSTACK:
+        return _refund_through_paystack(invoice, amount, actor, note)
     with transaction.atomic():
         payment = Payment.objects.create(
             invoice=invoice, hotel=invoice.hotel, amount=-amount, method=method,
@@ -149,6 +151,23 @@ def record_refund(invoice, amount, method, actor=None, note=""):
                      link=reverse("receipt", args=[payment.pk]))
     return payment
 
+
+def _refund_through_paystack(invoice, amount, actor, note):
+    """Send ``amount`` back to the card or wallet that paid. Returns the last refund Payment."""
+    from apps.billing import refunds
+
+    available = sum((left for _, left in refunds.refundable(invoice)), Decimal("0"))
+    if available <= 0:
+        raise BookingError("Nothing on this bill was paid through Paystack, so refund it another way.", 400)
+    if amount > available:
+        raise BookingError(f"Only GH₵{available:,.2f} was paid through Paystack; refund the rest another way.", 400)
+    try:
+        sent = refunds.auto_refund(invoice, note or "Refund", actor=actor, limit=amount, raise_errors=True)
+    except refunds.RefundError as exc:
+        raise BookingError(f"Paystack refused the refund: {exc}", 502)
+    if sent <= 0:
+        raise BookingError("Paystack did not take the refund. Try again or refund another way.", 502)
+    return invoice.payments.filter(method=Payment.PaymentMethod.PAYSTACK, amount__lt=0).order_by("-pk").first()
 
 
 def _refresh_invoice_status(invoice):

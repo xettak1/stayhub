@@ -114,6 +114,7 @@ def guest_stay(request):
         "categories": Complaint.Category.choices,
         "pending_departure": pending_departure,
         "departures": reservation.early_departures.exclude(status=EarlyDeparture.Status.REQUESTED)[:5],
+        "retake": changes.open_retake(reservation),
         "fee_nights": changes.fee_nights(),
         "today": timezone.localdate(),
         # Tab badges: things still under way
@@ -188,6 +189,16 @@ def api_stay_departure_quote(request):
     reservation = _guest_reservation(request)
     if reservation is None:
         return JsonResponse({"detail": "Please sign in with the account you booked with."}, status=403)
+    if request.GET.get("retake"):
+        request_obj = changes.open_retake(reservation)
+        try:
+            if request_obj is None:
+                raise BookingError("There is nothing to take back.", 404)
+            quote = changes.quote_retake(request_obj, _parse_day(request.GET.get("date")))
+        except BookingError as exc:
+            return _error(exc)
+        return JsonResponse({"nights": quote.nights, "charge": f"{quote.charge:,.2f}", "new_total": f"{quote.new_total:,.2f}",
+                             "paid": f"{quote.paid:,.2f}", "to_pay": f"{quote.to_pay:,.2f}"})
     try:
         quote = changes.quote_early_departure(reservation, _parse_day(request.GET.get("date")))
     except BookingError as exc:
@@ -218,6 +229,13 @@ def api_stay_departure(request):
                 return JsonResponse({"detail": "There is no request to withdraw."}, status=404)
             changes.withdraw_early_departure(pending)
             return JsonResponse({"detail": "Request withdrawn. Your stay is unchanged."})
+        if payload.get("retake"):
+            request_obj = changes.open_retake(reservation)
+            if request_obj is None:
+                return JsonResponse({"detail": "The time to change your mind has passed. Please ask the front desk."}, status=409)
+            _, quote = changes.retake(request_obj, _parse_day(payload.get("date")), payload.get("reason", ""))
+            owed = f" GH₵{quote.to_pay:,.2f} is left to pay." if quote.to_pay else ""
+            return JsonResponse({"detail": f"Great, you're staying until {quote.departure:%a %d %b}.{owed}"})
         request_obj = changes.request_early_departure(reservation, _parse_day(payload.get("date")), payload.get("reason", ""))
     except BookingError as exc:
         return _error(exc)
@@ -284,6 +302,7 @@ def staff_guest_requests(request):
         "departures_pending": pending,
         "departures_done": departures.exclude(status=EarlyDeparture.Status.REQUESTED).order_by("-decided_at")[:15],
         "fee_nights": changes.fee_nights(),
+        "now": timezone.now(),
         "counts": guest_request_counts(user),
     })
 
@@ -338,9 +357,17 @@ def staff_departure_decide(request):
     if error:
         return error
     try:
+        if payload.get("decision") == "waive_retake_fee":
+            changes.waive_retake_fee(request_obj, payload.get("note", ""), request.user)
+            return JsonResponse({"detail": "Fee waived; the guest has been told."})
         if payload.get("decision") == "approve":
             _, quote = changes.approve_early_departure(request_obj, bool(payload.get("waive_fee")), payload.get("note", ""), request.user)
-            refund = f" Refund due to the guest: GH₵{quote.refund:,.2f}." if quote.refund else ""
+            refund = ""
+            if quote.refund:
+                sent = quote.sent_to_paystack
+                refund = (" The refund went back through Paystack." if sent >= quote.refund else
+                          f" GH₵{sent:,.2f} went back through Paystack; accounts must refund GH₵{quote.refund - sent:,.2f}." if sent else
+                          f" Refund due to the guest: GH₵{quote.refund:,.2f}.")
             owed = f" The guest still owes GH₵{quote.to_pay:,.2f}." if quote.to_pay else ""
             return JsonResponse({"detail": f"Approved. Check-out is now {quote.new_departure:%a %d %b}.{refund}{owed}"})
         changes.decline_early_departure(request_obj, payload.get("note", ""), request.user)

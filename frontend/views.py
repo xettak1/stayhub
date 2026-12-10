@@ -1075,12 +1075,15 @@ def reservation_detail(request, reservation_id):
         "move_options": options,
         "move_nights": move_nights,
         "room_moves": reservation.room_moves.select_related("from_room", "to_room", "moved_by"),
+        "cancel_terms": lifecycle.cancellation_terms(reservation)
+        if reservation.status in (Reservation.ReservationStatus.PENDING, Reservation.ReservationStatus.CONFIRMED) else None,
+        "free_cancel_hours": lifecycle.free_cancellation_hours(),
     })
 
 
 @require_http_methods(["POST"])
 def api_guest_cancel_booking(request):
-    """The signed-in guest cancels their own unpaid booking."""
+    """The signed-in guest cancels their own booking (free until 48 hours before check-in)."""
     if not request.user.is_authenticated or _staff_home(request.user):
         return JsonResponse({"detail": "Sign in as the guest who made this booking."}, status=403)
     payload = _payload_json(request)
@@ -1092,10 +1095,26 @@ def api_guest_cancel_booking(request):
     if reservation is None:
         return JsonResponse({"detail": "Booking not found."}, status=404)
     try:
-        lifecycle.cancel_by_guest(reservation)
+        terms = lifecycle.cancel_by_guest(reservation)
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
-    return JsonResponse({"detail": f"Booking #{reservation.pk} is cancelled. You were not charged."})
+    return JsonResponse({"detail": f"Booking #{reservation.pk} is cancelled. {_refund_words(terms)}"})
+
+
+def _refund_words(terms):
+    """What a cancellation did with the guest's money, in their words."""
+    if terms.paid <= 0:
+        return "You were not charged."
+    kept = f"The hotel kept GH₵{terms.keep:,.2f} (the first night, as it was within {lifecycle.free_cancellation_hours()} hours of check-in). " if terms.keep else ""
+    if not terms.refund:
+        return kept.strip()
+    sent = terms.sent_to_paystack or 0
+    if sent >= terms.refund:
+        return f"{kept}GH₵{terms.refund:,.2f} is on its way back to the card or mobile money you paid with."
+    if sent:
+        return (f"{kept}GH₵{sent:,.2f} is on its way back to the card or mobile money you paid with; "
+                f"the hotel will refund the other GH₵{terms.refund - sent:,.2f}.")
+    return f"{kept}The hotel will refund you GH₵{terms.refund:,.2f}."
 
 
 def team(request):
@@ -1902,12 +1921,37 @@ def staff_cancel_reservation(request):
     if error:
         return error
     no_show = bool(reservation._payload.get("no_show"))
+    waive = bool(reservation._payload.get("waive_fee"))
+    terms = None if no_show else lifecycle.cancellation_terms(reservation)
     try:
-        lifecycle.cancel(reservation, no_show=no_show)
+        lifecycle.cancel(reservation, no_show=no_show, keep=0 if (no_show or waive) else terms.keep, actor=request.user)
     except BookingError as exc:
         return JsonResponse({"detail": exc.message}, status=exc.status)
-    label = "marked as a no-show" if no_show else "cancelled"
-    return JsonResponse({"detail": f"Reservation #{reservation.pk} {label}."})
+    if no_show:
+        return JsonResponse({"detail": f"Reservation #{reservation.pk} marked as a no-show."})
+    from apps.billing import ledger, refunds
+
+    invoice = Invoice.objects.filter(reservation=reservation).first()
+    owed = ledger.credit_due(invoice) if invoice else 0
+    sent = refunds.auto_refund(invoice, f"Booking #{reservation.pk} cancelled", actor=request.user) if owed else 0
+    detail = f"Reservation #{reservation.pk} cancelled."
+    if terms and terms.keep and not waive:
+        detail += f" Late cancellation: the hotel keeps GH₵{terms.keep:,.2f}."
+    if owed:
+        detail += (f" GH₵{sent:,.2f} went back to the guest through Paystack." if sent else "")
+        if owed - sent > 0:
+            detail += f" Accounts must refund GH₵{owed - sent:,.2f}."
+            from apps.notifications.alerts import notify_hotel
+
+            notify_hotel(reservation.hotel_id, f"Booking #{reservation.pk} was cancelled: refund the guest "
+                                               f"GH₵{owed - sent:,.2f}.", roles=("accountant",),
+                         link=reverse("accountant_dashboard"))
+    from apps.notifications.alerts import notify_guest
+
+    notify_guest(reservation.guest, f"The hotel cancelled booking #{reservation.pk}." + (
+        f" GH₵{sent:,.2f} is on its way back to the card or mobile money you paid with." if sent else
+        f" You'll be refunded GH₵{owed:,.2f}." if owed else ""), link=reverse("reservation_detail", args=[reservation.pk]))
+    return JsonResponse({"detail": detail})
 
 
 @require_http_methods(["POST"])

@@ -221,7 +221,10 @@ def refunds_owed(hotel_ids=None, limit=20):
     for invoice in invoices.order_by("-issue_date")[:500]:
         credit = ledger.credit_due(invoice)
         if credit > 0:
+            from apps.billing import refunds
+
             invoice.credit = credit
+            invoice.paystack = refunds.paystack_share(invoice)
             owed.append(invoice)
             if len(owed) >= limit:
                 break

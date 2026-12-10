@@ -258,6 +258,8 @@ def accountant_context(request):
         "recent_payments": payments.order_by("-payment_date")[:10],
         "method_totals": [{"label": labels.get(m["method"], m["method"]), "total": m["total"], "count": m["n"]} for m in method_totals],
         "payment_methods": [c for c in Payment.PaymentMethod.choices if c[0] != Payment.PaymentMethod.PAYSTACK],
+        "refund_methods": [(Payment.PaymentMethod.PAYSTACK, "Paystack: straight back to their card or MoMo")]
+                          + [c for c in Payment.PaymentMethod.choices if c[0] != Payment.PaymentMethod.PAYSTACK],
     }
 
 

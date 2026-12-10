@@ -191,7 +191,21 @@
     <!-- Leaving early -->
     <section id="leave-early" data-panel="leave-early" role="tabpanel" class="card card-body hidden">
       <h3 class="font-headline-md text-headline-md font-bold text-primary">Leaving early?</h3>
-      {% if pending_departure %}
+      {% if retake %}
+        <div class="rounded-xl bg-primary/5 border border-primary/20 p-4 mt-2 text-sm" id="retake-box">
+          <p class="font-semibold text-primary">Changed your mind?</p>
+          <p class="mt-1">You're leaving on <strong>{{ retake.new_departure|date:"l j F" }}</strong>. Your room is kept for you until <strong>{{ retake.retake_until|date:"H:i" }} on {{ retake.retake_until|date:"D j M" }}</strong>. Stay on and the nights go back on your bill at your room rate.</p>
+          {% if retake.fee_charged and not retake.fee_waived %}<p class="text-xs text-on-surface-variant mt-1">The early-departure fee stays unless the front desk waives it. Tell them why you're staying.</p>{% endif %}
+          <div class="grid sm:grid-cols-2 gap-3 mt-3">
+            <div><label class="label" for="retake-date">Stay until</label>
+              <input type="date" id="retake-date" class="input" min="{{ retake.new_departure|date:'Y-m-d' }}" max="{{ retake.original_check_out|date:'Y-m-d' }}" value="{{ retake.original_check_out|date:'Y-m-d' }}"></div>
+            <div><label class="label" for="retake-reason">Reason</label>
+              <input id="retake-reason" class="input" maxlength="200" placeholder="e.g. my flight was moved"></div>
+          </div>
+          <div id="retake-quote" class="mt-3 rounded-xl bg-surface-container p-3 hidden"></div>
+          <button class="btn btn-primary mt-3 w-full sm:w-auto" id="retake-send"><span class="material-symbols-outlined text-base">bed</span> Keep my room</button>
+        </div>
+      {% elif pending_departure %}
         <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 mt-2 text-sm text-amber-900">
           You asked to leave on <strong>{{ pending_departure.new_departure|date:"l j F" }}</strong>. The front desk will confirm it and adjust your bill.
         </div>
@@ -219,7 +233,7 @@
       {% if departures %}
       <h4 class="text-xs uppercase tracking-wider text-on-surface-variant mt-5 mb-1">Earlier requests</h4>
       {% for d in departures %}
-        <p class="text-xs text-on-surface-variant mt-1">{{ d.decided_at|date:"j M" }}: leaving on {{ d.new_departure|date:"j M" }} · <strong>{{ d.get_status_display }}</strong>{% if d.staff_note %} · "{{ d.staff_note }}"{% endif %}{% if d.status == 'approved' %} · {{ d.unused_nights }} night{{ d.unused_nights|pluralize }} credited{% if d.fee_waived %}, fee waived{% elif d.fee_charged %}, fee GH₵{{ d.fee_charged|floatformat:2|intcomma }}{% endif %}{% endif %}</p>
+        <p class="text-xs text-on-surface-variant mt-1">{{ d.decided_at|date:"j M" }}: leaving on {{ d.new_departure|date:"j M" }} · <strong>{{ d.get_status_display }}</strong>{% if d.staff_note %} · "{{ d.staff_note }}"{% endif %}{% if d.status == 'retaken' %} · stayed on until {{ d.retake_departure|date:"j M" }}{% if d.fee_waived %}, fee waived{% endif %}{% elif d.status == 'approved' %} · {{ d.unused_nights }} night{{ d.unused_nights|pluralize }} credited{% if d.fee_waived %}, fee waived{% elif d.fee_charged %}, fee GH₵{{ d.fee_charged|floatformat:2|intcomma }}{% endif %}{% endif %}</p>
       {% endfor %}
       {% endif %}
     </section>
@@ -318,6 +332,30 @@
     withdraw.disabled = true;
     post('{% url "api_stay_departure" %}', { withdraw: true }).then(done).catch(fail(withdraw));
   });
+
+  var retakeDate = document.getElementById('retake-date');
+  if (retakeDate) {
+    var retakeQuote = document.getElementById('retake-quote');
+    var quoteRetake = function () {
+      fetch('{% url "api_stay_departure_quote" %}?retake=1&reservation=' + RID + '&date=' + encodeURIComponent(retakeDate.value))
+        .then(function (r) { return StayHub.readJSON(r).then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+          retakeQuote.classList.remove('hidden');
+          if (!res.ok) { retakeQuote.textContent = res.d.detail; return; }
+          var d = res.d;
+          retakeQuote.innerHTML = '<p>' + d.nights + ' night' + (d.nights == 1 ? '' : 's') + ' back on your bill (incl. VAT): +GH₵' + d.charge + '</p>' +
+            '<p class="mt-1">New total GH₵' + d.new_total + ' · paid GH₵' + d.paid + '</p>' +
+            (Number(d.to_pay.replace(/,/g, '')) > 0 ? '<p class="font-semibold mt-1">Left to pay: GH₵' + d.to_pay + '</p>' : '');
+        });
+    };
+    retakeDate.addEventListener('change', quoteRetake); quoteRetake();
+    var retakeSend = document.getElementById('retake-send');
+    retakeSend.addEventListener('click', function () {
+      retakeSend.disabled = true;
+      post('{% url "api_stay_departure" %}', { retake: true, date: retakeDate.value, reason: document.getElementById('retake-reason').value })
+        .then(done).catch(fail(retakeSend));
+    });
+  }
 
   var dateInput = document.getElementById('departure-date');
   var quoteBox = document.getElementById('departure-quote');

@@ -1,4 +1,4 @@
-earimport json
+import json
 from email.utils import parseaddr
 
 import requests
@@ -18,6 +18,9 @@ class BrevoEmailBackend(BaseEmailBackend):
             return 0
         if not settings.BREVO_API_KEY:
             raise SMTPException("BREVO_API_KEY is not configured")
+        if settings.BREVO_API_KEY.startswith("xsmtpsib-"):
+            raise SMTPException("BREVO_API_KEY holds a Brevo SMTP key (xsmtpsib-...). This backend needs an API key "
+                                "(xkeysib-...): Brevo > SMTP & API > API Keys > Generate a new API key.")
         sent = 0
         for message in email_messages:
             if self._send(message):

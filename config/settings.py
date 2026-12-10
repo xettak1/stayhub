@@ -353,5 +353,14 @@ DEMO_GUEST_PASSWORD = config("DEMO_GUEST_PASSWORD", default="StayHubDemo2026")
 BOOKING_HOLD_MINUTES = config("BOOKING_HOLD_MINUTES", default=30, cast=int)
 # Early-departure fee, in nights at the room rate (plus VAT); the front desk can waive it.
 EARLY_DEPARTURE_FEE_NIGHTS = config("EARLY_DEPARTURE_FEE_NIGHTS", default=1, cast=int)
+# After an early departure the room stays held until this time on the new
+# departure day, so a guest who changes their mind can take it back.
+EARLY_DEPARTURE_RETAKE_UNTIL = config("EARLY_DEPARTURE_RETAKE_UNTIL", default="09:00")
+# Guests cancel free until this many hours before check-in; after that the
+# first night is kept and the rest refunded.
+FREE_CANCELLATION_HOURS = config("FREE_CANCELLATION_HOURS", default=48, cast=int)
+# Money paid through Paystack goes back through Paystack's refund API.
+# Off while the test suite runs, so tests never call Paystack.
+PAYSTACK_AUTO_REFUND = config("PAYSTACK_AUTO_REFUND", default=sys.argv[1:2] != ["test"], cast=bool)
 
 

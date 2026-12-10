@@ -1,5 +1,5 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load static humanize %}
 {% block title %}StayHub | Reservation #{{ reservation.id }}{% endblock %}
 {% block body_class %}bg-background text-on-surface{% endblock %}
 {% block live %}refresh{% endblock %}
@@ -37,15 +37,22 @@
             </span>
             <span class="text-sm text-on-surface-variant">Booked {{ reservation.booking_date|date:"M d, Y" }}{% if reservation.status == 'Cancelled' and reservation.cancelled_at %} · cancelled {% if reservation.cancelled_by == 'guest' %}by the guest{% elif reservation.cancelled_by == 'system' %}automatically (not paid in time){% else %}by the hotel{% endif %} on {{ reservation.cancelled_at|date:"M d, Y H:i" }}{% endif %}</span>
         </div>
-        {% if is_owner and reservation.status == 'Pending' %}
-        <div class="flex flex-wrap gap-3">
+        {% if is_owner and cancel_terms %}
+        <div class="flex flex-col sm:items-end gap-1 max-w-sm">
+            {% if cancel_terms.allowed %}
             <button class="btn btn-outline text-error" id="btn-guest-cancel" type="button">
                 <span class="material-symbols-outlined">cancel</span>
                 Cancel booking
             </button>
+            <p class="text-xs text-on-surface-variant sm:text-right" id="cancel-policy">
+                {% if cancel_terms.paid <= 0 %}You haven't paid, so cancelling is free.
+                {% elif cancel_terms.free %}Free cancellation until {{ cancel_terms.free_until|date:"D j M, H:i" }}. You'd get back GH₵{{ cancel_terms.refund|floatformat:2|intcomma }}.
+                {% else %}Within {{ free_cancel_hours }} hours of check-in the first night (GH₵{{ cancel_terms.keep|floatformat:2|intcomma }}) is kept.{% if cancel_terms.refund %} You'd get back GH₵{{ cancel_terms.refund|floatformat:2|intcomma }}.{% endif %}{% endif %}
+            </p>
+            {% else %}
+            <p class="text-xs text-on-surface-variant sm:text-right">{{ cancel_terms.reason }}{% if reservation.hotel.hotel_phone %} <a class="text-primary font-semibold" href="tel:{{ reservation.hotel.hotel_phone }}">{{ reservation.hotel.hotel_phone }}</a>{% endif %}</p>
+            {% endif %}
         </div>
-        {% elif is_owner and reservation.status == 'Confirmed' %}
-        <p class="text-xs text-on-surface-variant max-w-xs">Need to cancel? This booking is paid, so please contact {{ reservation.hotel.hotel_name|default:"the hotel" }}{% if reservation.hotel.hotel_phone %} on <a class="text-primary font-semibold" href="tel:{{ reservation.hotel.hotel_phone }}">{{ reservation.hotel.hotel_phone }}</a>{% endif %} to arrange your refund.</p>
         {% endif %}
         {% if can_manage_operations %}
         <div class="flex flex-wrap gap-3">
@@ -388,8 +395,23 @@
         runStaffAction('{% url "staff_checkout" %}', 'Checking out', 'btn-checkout');
     }
     function cancelReservation() {
-        if (!window.confirm('Cancel this booking? Its room(s) will become bookable again.')) return;
+        {% if cancel_terms and cancel_terms.keep %}
+        var waive = false;
+        var track = function (e) { if (e.target && e.target.id === 'cancel-waive') waive = e.target.checked; };
+        document.addEventListener('change', track);
+        StayHub.Modal.open({
+            title: 'Cancel this booking?',
+            body: '<p class="text-sm">It is within {{ free_cancel_hours }} hours of check-in, so the policy keeps the first night (GH₵{{ cancel_terms.keep|floatformat:2|intcomma }}) and refunds GH₵{{ cancel_terms.refund|floatformat:2|intcomma }}.</p>' +
+                  '<label class="flex items-start gap-2 text-sm mt-3"><input type="checkbox" id="cancel-waive" class="mt-1"> <span>Waive the charge and refund everything (the hotel is at fault, or the guest has a genuine reason)</span></label>',
+            confirmText: 'Cancel booking', cancelText: 'Keep booking'
+        }).then(function (ok) {
+            document.removeEventListener('change', track);
+            if (ok) runStaffAction('{% url "staff_cancel_reservation" %}', 'Cancelling', 'btn-cancel', waive ? { waive_fee: true } : {});
+        });
+        {% else %}
+        if (!window.confirm('Cancel this booking? Its room(s) will become bookable again{% if cancel_terms.paid > 0 %} and the guest gets back GH₵{{ cancel_terms.paid|floatformat:2|intcomma }}{% endif %}.')) return;
         runStaffAction('{% url "staff_cancel_reservation" %}', 'Cancelling', 'btn-cancel');
+        {% endif %}
     }
     function markNoShow() {
         if (!window.confirm('Mark this guest as a no-show? Its room(s) will become bookable again.')) return;
@@ -437,12 +459,12 @@
     }
     {% endif %}
 </script>
-{% if is_owner and reservation.status == 'Pending' %}
+{% if is_owner and cancel_terms.allowed %}
 <script>
 (function () {
   var btn = document.getElementById('btn-guest-cancel');
   btn.addEventListener('click', function () {
-    if (!window.confirm('Cancel booking #{{ reservation.pk }}? You have not paid, so you will not be charged.')) return;
+    if (!window.confirm('Cancel booking #{{ reservation.pk }}? ' + document.getElementById('cancel-policy').textContent.trim().replace(/\s+/g, ' '))) return;
     btn.disabled = true;
     fetch('{% url "api_guest_cancel_booking" %}', {
       method: 'POST',

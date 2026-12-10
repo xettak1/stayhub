@@ -134,6 +134,7 @@ class EarlyDeparture(models.Model):
         APPROVED  = "approved",  "Approved"
         DECLINED  = "declined",  "Declined"
         WITHDRAWN = "withdrawn", "Withdrawn by guest"
+        RETAKEN   = "retaken",   "Guest stayed on after all"
 
     resv            = models.ForeignKey(Reservation, on_delete=models.CASCADE, related_name="early_departures")
     original_check_out = models.DateTimeField()
@@ -148,6 +149,15 @@ class EarlyDeparture(models.Model):
     handled_by      = models.ForeignKey("accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     requested_at    = models.DateTimeField(auto_now_add=True)
     decided_at      = models.DateTimeField(null=True, blank=True)
+    # Changing their mind: until ``retake_until`` (09:00 on the new departure
+    # day) the room stays held and the guest can take the nights back.
+    retake_until    = models.DateTimeField(null=True, blank=True)
+    retaken_at      = models.DateTimeField(null=True, blank=True)
+    retake_departure = models.DateField(null=True, blank=True)
+    retake_nights   = models.PositiveIntegerField(db_default=0, default=0)
+    retake_charge   = models.DecimalField(max_digits=10, decimal_places=2, db_default=0, default=0, help_text="Room + VAT added back")
+    retake_reason   = models.CharField(max_length=255, blank=True, db_default="", default="")
+    retake_fee_waived_by = models.ForeignKey("accounts.Staff", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         db_table = "early_departure"
