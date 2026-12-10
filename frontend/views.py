@@ -17,6 +17,7 @@ from django.contrib.auth.forms import PasswordResetForm
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.mail import send_mail
 from django.db import connection, transaction
+from django.db.models import Count, Sum
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -28,7 +29,8 @@ from apps.guests.models import Guest
 from apps.billing.models import Invoice
 from apps.reservations.models import Reservation, RoomReservation
 from apps.rooms.models import Room, RoomType
-from apps.hotels.models import Hotel
+from apps.hotels.models import Department, Hotel
+from apps.accounts import hr
 from apps.common import roles
 from apps.common.mixins import is_global_user
 from apps.reservations.booking import BookingError, availability, lifecycle, payments as booking_payments
@@ -431,7 +433,11 @@ def api_login(request):
     authenticated_user = authenticate(request, username=user.username, password=password)
     if authenticated_user is None:
         # If authentication failed, provide clearer reasons when possible.
-        if not user.is_active:
+        if not user.is_active and user.check_password(password):
+            if user.employment_status == "suspended":
+                return JsonResponse({"detail": "Your account is suspended. Please speak to your manager."}, status=403)
+            if user.employment_status == "dismissed":
+                return JsonResponse({"detail": "This account is closed because your employment has ended."}, status=403)
             return JsonResponse({"detail": "This account has been disabled. Contact support or an administrator."}, status=403)
         if not user.has_usable_password():
             return JsonResponse({"detail": "This account does not have a usable password (created via social login). Use the social sign-in method or reset your password."}, status=400)
@@ -1314,9 +1320,14 @@ def admin_management(request):
     rooms_qs = _hotel_scope(rooms_qs, user)
     maintenance_qs = _hotel_scope(maintenance_qs, user, "room__hotel_id")[:20]
     
+    staff_list = list(staff_qs.select_related("department", "hotel").prefetch_related("pay_changes__changed_by")
+                      .order_by("employment_status", "role", "staff_name"))
+    for member in staff_list:
+        member.can_manage = hr.may_manage(user, member)
+        member.is_self = member.pk == user.pk
     context = {
         "active": "manage",
-        "staff_members": staff_qs.order_by("role", "staff_name"),
+        "staff_members": staff_list,
         "rooms": rooms_qs.order_by("room_number"),
         "hotels": hotels_qs.order_by("category", "hotel_name"),
         "maintenance_tasks": maintenance_qs,
@@ -1324,7 +1335,9 @@ def admin_management(request):
         "user_hotel_id": user.hotel_id,
         "room_types": RoomType.objects.select_related("hotel").order_by("type_name"),
         "hotel_categories": Hotel.Category.choices,
-        "rooms_json": json.dumps([{
+        # Plain lists: json_script does the encoding (json.dumps here double-encoded
+        # them into strings, which broke every Edit button on the page).
+        "rooms_json": [{
             "id": r.id,
             "room_number": r.room_number,
             "floor": r.floor,
@@ -1333,16 +1346,27 @@ def admin_management(request):
             "housekeeping_status": r.housekeeping_status,
             "room_type_id": r.room_type_id,
             "hotel_id": r.hotel_id,
-        } for r in rooms_qs]),
-        "staff_json": json.dumps([{
+        } for r in rooms_qs],
+        "staff_json": [{
             "id": s.id,
             "staff_name": s.staff_name,
             "email": s.email,
             "staff_phone": s.staff_phone,
             "role": s.role,
             "hotel_id": s.hotel_id,
-        } for s in staff_qs]),
-        "hotels_json": json.dumps([{
+            "department_id": s.department_id,
+            "monthly_salary": str(s.monthly_salary),
+            "employment_status": s.employment_status,
+            "status_reason": s.status_reason,
+            "can_manage": s.can_manage,
+            "is_self": s.is_self,
+            "pay_history": [
+                {"date": c.created_at.strftime("%d %b %Y"), "old": str(c.old_amount), "new": str(c.new_amount),
+                 "reason": c.reason, "by": c.changed_by.staff_name if c.changed_by else ""}
+                for c in s.pay_changes.all()[:8]
+            ],
+        } for s in staff_list],
+        "hotels_json": [{
             "id": h.id,
             "hotel_name": h.hotel_name,
             "hotel_email": h.hotel_email,
@@ -1351,7 +1375,15 @@ def admin_management(request):
             "category": h.category,
             "has_image": bool(h.hotel_image),
             "image_url": h.hotel_image.url if h.hotel_image else "",
-        } for h in hotels_qs]),
+        } for h in hotels_qs],
+        "room_types_json": [{
+            "id": t.id, "type_name": t.type_name, "price_per_night": str(t.price_per_night),
+            "hotel_id": t.hotel_id, "description": t.description, "rooms": t.room_count,
+            "hotel_name": t.hotel.hotel_name if t.hotel_id else "",
+        } for t in _hotel_scope(RoomType.objects.select_related("hotel").annotate(room_count=Count("rooms")), user)
+                  .order_by("hotel__hotel_name", "price_per_night")],
+        "departments": _hotel_scope(Department.objects.all(), user).order_by("dept_name"),
+        "payroll": staff_qs.filter(employment_status="active").aggregate(total=Sum("monthly_salary"), people=Count("pk")),
     }
     return render(request, "frontend/admin_management.html", context)
 
@@ -1507,6 +1539,8 @@ def admin_staff_save(request):
             return JsonResponse({"detail": "You can only edit employees at your hotel."}, status=403)
         if staff.role == "admin" and not is_admin:
             return JsonResponse({"detail": "Only admins can edit admin accounts."}, status=403)
+        if staff.pk != request.user.pk and not hr.may_manage(request.user, staff):
+            return JsonResponse({"detail": "Managers can't edit other managers. Ask an admin."}, status=403)
 
     staff_name = (payload.get("staff_name") or "").strip()
     email = (payload.get("email") or "").strip().lower()
@@ -1520,6 +1554,17 @@ def admin_staff_save(request):
         return JsonResponse({"detail": "Choose a valid role."}, status=400)
     if role == "admin" and not is_admin:
         return JsonResponse({"detail": "Only admins can create admin accounts."}, status=403)
+    if role == "manager" and not is_admin and not (staff and staff.pk == request.user.pk):
+        return JsonResponse({"detail": "Only admins can appoint managers."}, status=403)
+    if staff is not None and staff.pk == request.user.pk and role != staff.role:
+        return JsonResponse({"detail": "You can't change your own role."}, status=403)
+    department = None
+    if payload.get("department_id"):
+        department = Department.objects.filter(pk=payload.get("department_id")).first()
+        if department is None or (not is_admin and department.hotel_id != hotel_id):
+            return JsonResponse({"detail": "Choose a department at this hotel."}, status=400)
+    salary = payload.get("monthly_salary")
+    salary = None if salary in (None, "") else salary
     if Staff.objects.filter(email__iexact=email).exclude(pk=staff.pk if staff else None).exists():
         return JsonResponse({"detail": "An account with that email already exists."}, status=409)
 
@@ -1534,11 +1579,22 @@ def admin_staff_save(request):
         if len(password) < 8:
             return JsonResponse({"detail": "New employees need a password of at least 8 characters."}, status=400)
         parts = staff_name.split(maxsplit=1)
-        staff = Staff.objects.create_user(
-            username=email, email=email, password=password, staff_name=staff_name,
-            staff_phone=staff_phone, role=role, hotel=hotel,
-            first_name=parts[0], last_name=parts[1] if len(parts) > 1 else "",
-        )
+        try:
+            starting_pay = hr.money(salary) if salary is not None else Decimal("0")
+        except BookingError as exc:
+            return JsonResponse({"detail": exc.message}, status=exc.status)
+        with transaction.atomic():
+            staff = Staff.objects.create_user(
+                username=email, email=email, password=password, staff_name=staff_name,
+                staff_phone=staff_phone, role=role, hotel=hotel, department=department,
+                first_name=parts[0], last_name=parts[1] if len(parts) > 1 else "", monthly_salary=starting_pay,
+            )
+            if starting_pay:
+                from apps.accounts.models import PayChange
+
+                PayChange.objects.create(staff=staff, old_amount=0, new_amount=starting_pay, reason="Starting pay",
+                                         changed_by=roles.staff_or_none(request.user))
+        return JsonResponse({"detail": f"{staff.staff_name} added.", "id": staff.pk})
     else:
         staff.staff_name = staff_name
         staff.email = email
@@ -1546,12 +1602,119 @@ def admin_staff_save(request):
         staff.staff_phone = staff_phone
         staff.role = role
         staff.hotel = hotel
+        staff.department = department
         if password:
             if len(password) < 8:
                 return JsonResponse({"detail": "Password must be at least 8 characters."}, status=400)
             staff.set_password(password)
-        staff.save()
+        try:
+            with transaction.atomic():
+                staff.save()
+                if salary is not None and hr.money(salary) != staff.monthly_salary:
+                    hr.set_pay(staff, salary, request.user, payload.get("pay_reason", ""))
+        except BookingError as exc:
+            return JsonResponse({"detail": exc.message}, status=exc.status)
     return JsonResponse({"detail": f"{staff.staff_name} saved.", "id": staff.pk})
+
+
+@require_http_methods(["POST"])
+def admin_staff_status(request):
+    """Suspend, dismiss (fire) or reinstate an employee."""
+    ctx = _admin_manage_context(request, roles.MANAGE_STAFF)
+    if ctx is None:
+        return JsonResponse({"detail": "You do not have permission to manage employees."}, status=403)
+    payload = _payload_json(request)
+    if payload is None:
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
+    staff = Staff.objects.filter(pk=payload.get("id")).first()
+    if staff is None:
+        return JsonResponse({"detail": "Employee not found."}, status=404)
+    action = {"suspend": hr.suspend, "dismiss": hr.dismiss, "reinstate": hr.reinstate}.get(payload.get("action"))
+    if action is None:
+        return JsonResponse({"detail": "Choose suspend, dismiss or reinstate."}, status=400)
+    try:
+        action(staff, request.user, payload.get("reason", ""))
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    return JsonResponse({"detail": f"{staff.staff_name} is now {staff.get_employment_status_display().lower()}."})
+
+
+@require_http_methods(["GET"])
+def admin_staff_export(request):
+    """Download the workforce as CSV: contact details, role, department, pay, status, open jobs."""
+    import csv
+
+    from django.http import HttpResponse
+    from django.db.models import Q
+
+    from apps.rooms.models import Maintenance
+
+    ctx = _admin_manage_context(request, roles.MANAGE_STAFF)
+    if ctx is None:
+        return JsonResponse({"detail": "You do not have permission to export employees."}, status=403)
+    people = (_hotel_scope(Staff.objects.select_related("hotel", "department"), request.user)
+              .annotate(open_jobs=Count("assigned_repairs", filter=Q(assigned_repairs__status__in=Maintenance.ACTIVE_STATUSES)))
+              .order_by("hotel__hotel_name", "role", "staff_name"))
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = f'attachment; filename="stayhub-staff-{timezone.localdate():%Y-%m-%d}.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["Name", "Email", "Phone", "Role", "Department", "Hotel", "Status", "Status reason",
+                     "Monthly pay (GHS)", "Hired", "Last sign-in", "Open repair jobs"])
+    for p in people:
+        writer.writerow([
+            p.staff_name, p.email, p.staff_phone, p.role.title(), p.department.dept_name if p.department else "",
+            p.hotel.hotel_name if p.hotel else "All hotels", p.get_employment_status_display(), p.status_reason,
+            f"{p.monthly_salary:.2f}", f"{p.hired_at:%Y-%m-%d}" if p.hired_at else "",
+            f"{timezone.localtime(p.last_login):%Y-%m-%d %H:%M}" if p.last_login else "never", p.open_jobs,
+        ])
+    total = sum((p.monthly_salary for p in people if p.employment_status == "active"), Decimal("0"))
+    writer.writerow([])
+    writer.writerow(["Monthly payroll (active staff)", "", "", "", "", "", "", "", f"{total:.2f}"])
+    return response
+
+
+@require_http_methods(["POST"])
+def admin_room_type_save(request):
+    """Create or reprice a room type; optionally apply the new price to every room of that type."""
+    ctx = _admin_manage_context(request, roles.MANAGE_PROPERTY)
+    if ctx is None:
+        return JsonResponse({"detail": "You do not have permission to manage rooms."}, status=403)
+    is_admin, hotel_id = ctx
+    payload = _payload_json(request)
+    if payload is None:
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
+    room_type = None
+    if payload.get("id"):
+        room_type = RoomType.objects.filter(pk=payload.get("id")).first()
+        if room_type is None:
+            return JsonResponse({"detail": "Room type not found."}, status=404)
+        if not is_admin and room_type.hotel_id != hotel_id:
+            return JsonResponse({"detail": "You can only change room types at your hotel."}, status=403)
+    name = (payload.get("type_name") or "").strip()
+    if not name:
+        return JsonResponse({"detail": "Give the room type a name."}, status=400)
+    try:
+        price = Decimal(str(payload.get("price_per_night")).replace(",", ""))
+        if price <= 0:
+            raise ValueError
+    except Exception:
+        return JsonResponse({"detail": "Enter a nightly price above zero."}, status=400)
+    target_hotel = room_type.hotel_id if room_type else (payload.get("hotel_id") if is_admin else hotel_id)
+    if not Hotel.objects.filter(pk=target_hotel).exists():
+        return JsonResponse({"detail": "Choose a hotel."}, status=400)
+    with transaction.atomic():
+        if room_type is None:
+            room_type = RoomType(hotel_id=target_hotel)
+        room_type.type_name = name[:100]
+        room_type.price_per_night = price.quantize(Decimal("0.01"))
+        room_type.description = (payload.get("description") or room_type.description or "")[:2000]
+        room_type.save()
+        updated = 0
+        if payload.get("apply_to_rooms"):
+            updated = Room.objects.filter(room_type=room_type).update(price_per_night=room_type.price_per_night)
+    note = f" and {updated} room{'s' if updated != 1 else ''}" if updated else ""
+    return JsonResponse({"detail": f"{room_type.type_name} is now GH₵{room_type.price_per_night:,.2f}/night{note}. "
+                                   "Existing bookings keep the price they were booked at."})
 
 
 @require_http_methods(["POST"])
@@ -1576,6 +1739,8 @@ def admin_staff_delete(request):
         return JsonResponse({"detail": "Admin accounts cannot be removed."}, status=403)
     if not is_admin and staff.hotel_id != hotel_id:
         return JsonResponse({"detail": "You can only remove employees at your hotel."}, status=403)
+    if not hr.may_manage(request.user, staff):
+        return JsonResponse({"detail": "Managers can't remove other managers. Ask an admin."}, status=403)
     name = staff.staff_name
     staff.delete()
     return JsonResponse({"detail": f"{name} removed."})

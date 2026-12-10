@@ -59,6 +59,9 @@ urlpatterns = [
     path("admin-api/rooms/delete/", views.admin_room_delete, name="admin_room_delete"),
     path("admin-api/staff/save/", views.admin_staff_save, name="admin_staff_save"),
     path("admin-api/staff/delete/", views.admin_staff_delete, name="admin_staff_delete"),
+    path("admin-api/staff/status/", views.admin_staff_status, name="admin_staff_status"),
+    path("admin-api/staff/export/", views.admin_staff_export, name="admin_staff_export"),
+    path("admin-api/room-types/save/", views.admin_room_type_save, name="admin_room_type_save"),
     path("admin-api/hotels/save/", views.admin_hotel_save, name="admin_hotel_save"),
     path("admin-api/hotels/delete/", views.admin_hotel_delete, name="admin_hotel_delete"),
     # Staff dashboard operations API (JSON, session-auth, CSRF-protected)

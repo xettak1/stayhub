@@ -1,5 +1,5 @@
 {% extends "frontend/base.html" %}
-{% load static %}
+{% load static humanize %}
 {% block title %}StayHub | Admin Management{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-20{% endblock %}
 {% block extra_style %}
@@ -69,6 +69,20 @@
         <span class="material-symbols-outlined text-sm">add</span> Add Room
       </button>
     </div>
+    <div class="rounded-xl bg-surface-container-low p-4 mb-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <p class="font-semibold text-sm flex items-center gap-1"><span class="material-symbols-outlined text-base">sell</span> Room types &amp; prices</p>
+        <button class="btn btn-outline btn-sm" data-open-type-modal="">New room type</button>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% for t in room_types_json %}
+        <button class="rounded-xl border border-outline-variant/40 bg-surface px-3 py-2 text-left hover:border-primary" data-edit-type="{{ t.id }}">
+          <span class="block text-sm font-semibold">{{ t.type_name }}</span>
+          <span class="block text-xs text-on-surface-variant">GH₵{{ t.price_per_night }}/night · {{ t.rooms }} room{{ t.rooms|pluralize }}{% if is_admin %} · {{ t.hotel_name }}{% endif %}</span>
+        </button>
+        {% empty %}<p class="text-sm text-on-surface-variant">No room types yet.</p>{% endfor %}
+      </div>
+    </div>
     <div class="overflow-x-auto">
       <table class="w-full text-left">
         <thead>
@@ -111,47 +125,65 @@
 
   <!-- Staff Tab -->
   <section id="tab-staff" class="card p-5 mb-4 hidden" data-tab-panel>
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="font-headline-md text-headline-md text-primary font-bold flex items-center gap-2">
-        <span class="material-symbols-outlined text-lg">badge</span> Employees
-      </h3>
-      <button class="btn btn-primary btn-sm" data-open-staff-modal="">
-        <span class="material-symbols-outlined text-sm">add</span> Add Employee
-      </button>
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div>
+        <h3 class="font-headline-md text-headline-md text-primary font-bold flex items-center gap-2">
+          <span class="material-symbols-outlined text-lg">badge</span> Employees
+        </h3>
+        <p class="text-xs text-on-surface-variant mt-1">{{ payroll.people|default:0 }} active · monthly payroll <strong class="text-on-surface">GH₵{{ payroll.total|default:0|floatformat:2|intcomma }}</strong></p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a class="btn btn-outline btn-sm" href="{% url 'admin_staff_export' %}"><span class="material-symbols-outlined text-sm">download</span> Export CSV</a>
+        <button class="btn btn-primary btn-sm" data-open-staff-modal="">
+          <span class="material-symbols-outlined text-sm">add</span> Add Employee
+        </button>
+      </div>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full text-left">
         <thead>
           <tr class="text-xs text-on-surface-variant uppercase border-b border-outline-variant/20">
             <th class="pb-2 font-semibold">Name</th>
-            <th class="pb-2 font-semibold">Email</th>
             <th class="pb-2 font-semibold">Role</th>
-            <th class="pb-2 font-semibold">Phone</th>
+            <th class="pb-2 font-semibold">Monthly pay</th>
+            <th class="pb-2 font-semibold">Status</th>
             <th class="pb-2 font-semibold text-right">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-outline-variant/10">
           {% for staff in staff_members %}
-          <tr class="hover:bg-surface-container-low transition-colors">
+          <tr class="hover:bg-surface-container-low transition-colors {% if staff.employment_status != 'active' %}opacity-70{% endif %}">
             <td class="py-3">
-              <div class="flex items-center gap-2">
-                <div class="avatar avatar-initials w-8 h-8 text-xs">{{ staff.staff_name|first|upper }}</div>
-                <span class="font-medium text-sm">{{ staff.staff_name }}</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="avatar avatar-initials w-8 h-8 text-xs shrink-0">{{ staff.staff_name|first|upper }}</div>
+                <div class="min-w-0">
+                  <p class="font-medium text-sm">{{ staff.staff_name }}{% if staff.is_self %} <span class="text-xs text-on-surface-variant">(you)</span>{% endif %}</p>
+                  <p class="text-xs text-on-surface-variant truncate">{{ staff.email }}{% if staff.staff_phone %} · {{ staff.staff_phone }}{% endif %}</p>
+                </div>
               </div>
             </td>
-            <td class="py-3 text-sm text-on-surface-variant">{{ staff.email }}</td>
             <td class="py-3">
-              <span class="badge {% if staff.role == 'admin' %}badge-primary{% elif staff.role == 'manager' %}badge-success{% elif staff.role == 'receptionist' %}badge-outline{% elif staff.role == 'accountant' %}badge-secondary{% else %}badge-warning{% endif %} text-[10px]">
-                {{ staff.role|title }}
-              </span>
+              <span class="badge {% if staff.role == 'admin' %}badge-primary{% elif staff.role == 'manager' %}badge-success{% elif staff.role == 'receptionist' %}badge-outline{% elif staff.role == 'accountant' %}badge-secondary{% else %}badge-warning{% endif %} text-[10px]">{{ staff.role|title }}</span>
+              {% if staff.department %}<p class="text-xs text-on-surface-variant mt-1">{{ staff.department.dept_name }}</p>{% endif %}
+              {% if is_admin and staff.hotel %}<p class="text-xs text-on-surface-variant">{{ staff.hotel.hotel_name }}</p>{% endif %}
             </td>
-            <td class="py-3 text-sm">{{ staff.staff_phone|default:"-" }}</td>
+            <td class="py-3 text-sm font-medium whitespace-nowrap">{% if staff.monthly_salary %}GH₵{{ staff.monthly_salary|floatformat:2|intcomma }}{% else %}<span class="text-on-surface-variant">Not set</span>{% endif %}</td>
+            <td class="py-3">
+              <span class="badge {% if staff.employment_status == 'active' %}badge-success{% elif staff.employment_status == 'suspended' %}badge-warning{% else %}badge-error{% endif %} text-[10px]">{{ staff.get_employment_status_display }}</span>
+              {% if staff.status_reason and staff.employment_status != 'active' %}<p class="text-xs text-on-surface-variant mt-1 max-w-[14rem]">{{ staff.status_reason }}{% if staff.status_changed_at %} · {{ staff.status_changed_at|date:"j M Y" }}{% endif %}</p>{% endif %}
+            </td>
             <td class="py-3 text-right whitespace-nowrap">
-              {% if is_admin or staff.role != 'admin' %}
-              <button class="text-primary text-xs font-semibold hover:underline mr-2" data-edit-staff="{{ staff.pk }}">Edit</button>
+              {% if staff.can_manage or staff.is_self %}
+              <button class="text-primary text-xs font-semibold hover:underline mr-2" data-edit-staff="{{ staff.pk }}">{% if staff.can_manage %}Edit / pay{% else %}Edit{% endif %}</button>
               {% endif %}
-              {% if staff.role != 'admin' %}
-              <button class="text-error text-xs font-semibold hover:underline" data-delete-staff="{{ staff.pk }}">Remove</button>
+              {% if staff.can_manage %}
+                {% if staff.employment_status == 'active' %}
+                <button class="text-amber-700 text-xs font-semibold hover:underline mr-2" data-staff-status="suspend" data-id="{{ staff.pk }}" data-name="{{ staff.staff_name }}">Suspend</button>
+                <button class="text-error text-xs font-semibold hover:underline mr-2" data-staff-status="dismiss" data-id="{{ staff.pk }}" data-name="{{ staff.staff_name }}">Dismiss</button>
+                {% else %}
+                <button class="text-green-700 text-xs font-semibold hover:underline mr-2" data-staff-status="reinstate" data-id="{{ staff.pk }}" data-name="{{ staff.staff_name }}">Reinstate</button>
+                {% endif %}
+                {% if staff.role != 'admin' %}<button class="text-on-surface-variant text-xs hover:underline" data-delete-staff="{{ staff.pk }}" title="Only for accounts created by mistake">Delete</button>{% endif %}
               {% endif %}
             </td>
           </tr>
@@ -161,6 +193,7 @@
         </tbody>
       </table>
     </div>
+    <p class="text-xs text-on-surface-variant mt-3"><strong>Suspend</strong> blocks sign-in until reinstated. <strong>Dismiss</strong> ends their employment: they can't sign in, their open repair jobs go back to housekeeping, and their record is kept. <strong>Delete</strong> is only for accounts created by mistake.{% if not is_admin %} Managers can't change other managers; ask an admin.{% endif %}</p>
   </section>
 
   <!-- Hotels Tab -->
@@ -306,6 +339,45 @@
   </div>
 </div>
 
+<!-- ===== EMPLOYMENT STATUS MODAL ===== -->
+<div id="status-modal" class="modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="status-modal-title">
+  <div class="modal" style="max-width:480px">
+    <h3 class="modal-title" id="status-modal-title">Suspend</h3>
+    <div class="modal-body">
+      <p class="text-sm text-on-surface-variant" id="status-modal-text"></p>
+      <label class="label mt-3" for="status-reason">Reason <span class="text-on-surface-variant" id="status-reason-hint">(kept on their record)</span></label>
+      <textarea id="status-reason" class="input min-h-[80px] py-2" maxlength="255" placeholder="e.g. Repeated lateness; inquiry pending"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-close-modal="status-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="status-confirm-btn">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== ROOM TYPE / PRICE MODAL ===== -->
+<div id="type-modal" class="modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="type-modal-title">
+  <div class="modal" style="max-width:480px">
+    <h3 class="modal-title" id="type-modal-title">Room type</h3>
+    <form class="modal-body space-y-3" onsubmit="return false;">
+      <input type="hidden" id="type-id">
+      {% if is_admin %}
+      <div id="type-hotel-block"><label class="label" for="type-hotel">Hotel</label>
+        <select id="type-hotel" class="select">{% for hotel in hotels %}<option value="{{ hotel.pk }}">{{ hotel.hotel_name }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div><label class="label" for="type-name">Name</label><input id="type-name" class="input" maxlength="100" placeholder="e.g. Deluxe Room"></div>
+      <div><label class="label" for="type-price">Price per night (GH₵)</label><input id="type-price" class="input" type="number" min="1" step="0.01"></div>
+      <label class="flex items-start gap-2 text-sm"><input type="checkbox" id="type-apply" class="h-4 w-4 mt-0.5" checked>
+        <span>Also set every room of this type to this price <span class="text-on-surface-variant">(rooms can still have their own price afterwards)</span></span></label>
+      <p class="text-xs text-on-surface-variant">Bookings already made keep the price they were booked at.</p>
+    </form>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-close-modal="type-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" id="type-save-btn">Save price</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== STAFF MODAL ===== -->
 <div id="staff-modal" class="modal-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="staff-modal-title">
   <div class="modal" style="max-width:560px">
@@ -328,7 +400,7 @@
         <div>
           <label class="label" for="staff-role">Role *</label>
           <select id="staff-role" class="select">
-            <option value="manager">Manager</option>
+            {% if is_admin %}<option value="manager">Manager</option>{% else %}<option value="manager" disabled>Manager (admins only)</option>{% endif %}
             <option value="receptionist">Receptionist</option>
             <option value="accountant">Accountant</option>
             <option value="housekeeping">Housekeeping</option>
@@ -352,9 +424,28 @@
         <input type="hidden" id="staff-hotel" value="{{ user_hotel_id }}">
         {% endif %}
         <div>
+          <label class="label" for="staff-department">Department / trade</label>
+          <select id="staff-department" class="select">
+            <option value="">— None —</option>
+            {% for dept in departments %}<option value="{{ dept.pk }}">{{ dept.dept_name }}{% if is_admin %} ({{ dept.hotel.hotel_name }}){% endif %}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
           <label class="label" for="staff-password">Password <span id="staff-password-hint" class="text-on-surface-variant"></span></label>
           <input id="staff-password" class="input" type="password" placeholder="At least 8 characters">
         </div>
+        <div id="staff-pay-block">
+          <label class="label" for="staff-salary">Monthly pay (GH₵)</label>
+          <input id="staff-salary" class="input" type="number" min="0" step="0.01" placeholder="e.g. 2500">
+        </div>
+        <div id="staff-pay-reason-block">
+          <label class="label" for="staff-pay-reason">Reason for pay change</label>
+          <input id="staff-pay-reason" class="input" maxlength="255" placeholder="e.g. Annual raise, promotion">
+        </div>
+      </div>
+      <div id="staff-pay-history" class="mt-4 hidden">
+        <p class="text-xs uppercase tracking-wider text-on-surface-variant mb-1">Pay history</p>
+        <ul class="text-sm divide-y divide-outline-variant/20" id="staff-pay-history-list"></ul>
       </div>
     </form>
     <div class="modal-actions">
@@ -421,6 +512,7 @@
 {{ rooms_json|json_script:"rooms-data" }}
 {{ staff_json|json_script:"staff-data" }}
 {{ hotels_json|json_script:"hotels-data" }}
+{{ room_types_json|json_script:"types-data" }}
 <script>
     (function () {
         'use strict';
@@ -429,6 +521,9 @@
         var ROOMS = JSON.parse(document.getElementById('rooms-data').textContent);
         var STAFF = JSON.parse(document.getElementById('staff-data').textContent);
         var HOTELS = JSON.parse(document.getElementById('hotels-data').textContent);
+        var TYPES = JSON.parse(document.getElementById('types-data').textContent);
+        function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+        function money(v) { return 'GH₵' + Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
         var IS_ADMIN = {{ is_admin|yesno:"true,false" }};
         var csrfToken = StayHub.getCookie('csrftoken');
 
@@ -556,6 +651,11 @@
             document.getElementById('staff-modal-title').textContent = 'Add Employee';
             document.getElementById('staff-password-hint').textContent = '';
             document.getElementById('staff-password').placeholder = 'At least 8 characters';
+            document.getElementById('staff-pay-history').classList.add('hidden');
+            document.getElementById('staff-pay-block').classList.remove('hidden');
+            document.getElementById('staff-pay-reason-block').classList.add('hidden');
+            document.getElementById('staff-salary').disabled = false;
+            document.getElementById('staff-role').disabled = false;
         }
         document.querySelector('[data-open-staff-modal]').addEventListener('click', function () {
             resetStaffForm();
@@ -575,6 +675,21 @@
                 if (IS_ADMIN) document.getElementById('staff-hotel').value = staff.hotel_id || '';
                 document.getElementById('staff-password-hint').textContent = '(blank = keep current)';
                 document.getElementById('staff-password').placeholder = 'Leave blank to keep current';
+                document.getElementById('staff-department').value = staff.department_id || '';
+                document.getElementById('staff-salary').value = Number(staff.monthly_salary) ? staff.monthly_salary : '';
+                // Pay and role can't be changed on your own account
+                document.getElementById('staff-salary').disabled = !staff.can_manage;
+                document.getElementById('staff-role').disabled = staff.is_self;
+                document.getElementById('staff-pay-reason-block').classList.toggle('hidden', !staff.can_manage);
+                var hist = document.getElementById('staff-pay-history');
+                var list = document.getElementById('staff-pay-history-list');
+                list.innerHTML = (staff.pay_history || []).map(function (c) {
+                    var up = Number(c.new) - Number(c.old);
+                    return '<li class="py-1.5 flex justify-between gap-3"><span>' + esc(c.date) + (c.reason ? ' · ' + esc(c.reason) : '') +
+                        (c.by ? ' <span class="text-on-surface-variant">by ' + esc(c.by) + '</span>' : '') + '</span><span class="whitespace-nowrap font-semibold ' +
+                        (up >= 0 ? 'text-green-700' : 'text-error') + '">' + money(c.old) + ' → ' + money(c.new) + '</span></li>';
+                }).join('');
+                hist.classList.toggle('hidden', !(staff.pay_history || []).length);
                 openModal('staff-modal');
             });
         });
@@ -605,6 +720,9 @@
                 role: document.getElementById('staff-role').value,
                 hotel_id: document.getElementById('staff-hotel').value || null,
                 password: document.getElementById('staff-password').value,
+                department_id: document.getElementById('staff-department').value || null,
+                monthly_salary: document.getElementById('staff-salary').disabled ? null : document.getElementById('staff-salary').value,
+                pay_reason: document.getElementById('staff-pay-reason').value,
             };
             var btn = document.getElementById('staff-save-btn');
             btn.disabled = true;
@@ -615,6 +733,72 @@
                 StayHub.Toast.error(e.message);
                 btn.disabled = false;
             });
+        });
+
+        // ---- EMPLOYMENT: suspend / dismiss / reinstate -------------------
+        var statusPayload = null;
+        var STATUS_TEXT = {
+            suspend: ['Suspend ', 'They can\'t sign in until you reinstate them. Their open repair jobs go back to housekeeping.', 'Suspend'],
+            dismiss: ['Dismiss ', 'This ends their employment. They can\'t sign in, their open jobs go back to housekeeping, and their record is kept for history.', 'Dismiss'],
+            reinstate: ['Reinstate ', 'They can sign in again straight away.', 'Reinstate'],
+        };
+        document.querySelectorAll('[data-staff-status]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var action = btn.getAttribute('data-staff-status'), t = STATUS_TEXT[action];
+                statusPayload = { id: Number(btn.getAttribute('data-id')), action: action };
+                document.getElementById('status-modal-title').textContent = t[0] + btn.getAttribute('data-name') + '?';
+                document.getElementById('status-modal-text').textContent = t[1];
+                document.getElementById('status-reason').value = '';
+                document.getElementById('status-reason-hint').textContent = action === 'reinstate' ? '(optional)' : '(required, kept on their record)';
+                var confirmBtn = document.getElementById('status-confirm-btn');
+                confirmBtn.textContent = t[2];
+                confirmBtn.className = 'btn ' + (action === 'dismiss' ? 'btn-error bg-error text-white' : 'btn-primary');
+                openModal('status-modal');
+            });
+        });
+        document.getElementById('status-confirm-btn').addEventListener('click', function () {
+            var btn = this;
+            btn.disabled = true;
+            statusPayload.reason = document.getElementById('status-reason').value.trim();
+            postJson('{% url "admin_staff_status" %}', statusPayload).then(function (d) {
+                StayHub.Toast.success(d.detail);
+                closeModal('status-modal');
+                setTimeout(function () { window.location.reload(); }, 700);
+            }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
+        });
+
+        // ---- ROOM TYPES & PRICES ----------------------------------------
+        function openType(t) {
+            document.getElementById('type-id').value = t ? t.id : '';
+            document.getElementById('type-name').value = t ? t.type_name : '';
+            document.getElementById('type-price').value = t ? t.price_per_night : '';
+            document.getElementById('type-apply').checked = true;
+            document.getElementById('type-modal-title').textContent = t ? 'Price for ' + t.type_name : 'New room type';
+            var hb = document.getElementById('type-hotel-block');
+            if (hb) { hb.classList.toggle('hidden', !!t); if (t) document.getElementById('type-hotel').value = t.hotel_id; }
+            openModal('type-modal');
+        }
+        document.querySelectorAll('[data-edit-type]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                openType(TYPES.find(function (t) { return t.id === Number(btn.getAttribute('data-edit-type')); }));
+            });
+        });
+        var newType = document.querySelector('[data-open-type-modal]');
+        if (newType) newType.addEventListener('click', function () { openType(null); });
+        document.getElementById('type-save-btn').addEventListener('click', function () {
+            var btn = this, hotel = document.getElementById('type-hotel');
+            btn.disabled = true;
+            postJson('{% url "admin_room_type_save" %}', {
+                id: document.getElementById('type-id').value || null,
+                type_name: document.getElementById('type-name').value.trim(),
+                price_per_night: document.getElementById('type-price').value,
+                apply_to_rooms: document.getElementById('type-apply').checked,
+                hotel_id: hotel ? hotel.value : null,
+            }).then(function (d) {
+                StayHub.Toast.success(d.detail);
+                closeModal('type-modal');
+                setTimeout(function () { window.location.reload(); }, 900);
+            }).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
         });
 
         // ---- HOTEL CRUD ------------------------------------------------
