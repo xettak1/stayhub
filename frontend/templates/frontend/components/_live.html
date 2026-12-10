@@ -1,19 +1,22 @@
 {% comment %}
 Live updates for signed-in people (see frontend/live.py).
-  - New notifications pop up as tappable cards; the bell count and tab title update.
-  - Pages whose <body> has data-live="refresh" reload themselves when the data
-    behind them changes, but never while the user is typing, has a dialog open
-    or has selected text: then a "New updates" pill appears instead.
+  - New notifications show as a small, quiet note in the corner (tap to open);
+    the bell count and tab title update.
+  - Pages whose <body> has data-live="refresh" update themselves when the data
+    behind them changes: a quick crossfade with the scroll position, open tab and
+    charts kept (see base.html), so it is barely noticeable. Never while the user
+    is typing, has a dialog open or has selected text: then a small "New updates"
+    button appears instead.
 {% endcomment %}
-<div id="live-cards" class="fixed top-20 right-3 left-3 sm:left-auto sm:w-96 z-[150] flex flex-col gap-2 pointer-events-none" aria-live="polite"></div>
-<button id="live-pill" type="button" class="hidden fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-[140] rounded-full bg-primary text-white text-sm font-semibold px-4 py-2 shadow-lg items-center gap-1">
-  <span class="material-symbols-outlined text-base">refresh</span> New updates
+<div id="live-cards" class="fixed bottom-24 md:bottom-6 right-3 left-3 sm:left-auto sm:w-80 z-[150] flex flex-col gap-1.5 pointer-events-none" aria-live="polite"></div>
+<button id="live-pill" type="button" class="hidden fixed top-[4.5rem] left-1/2 -translate-x-1/2 z-[140] rounded-full bg-surface/95 text-primary border border-outline-variant/40 text-xs font-semibold px-3 py-1.5 shadow-sm items-center gap-1">
+  <span class="material-symbols-outlined text-sm">refresh</span> New updates
 </button>
 <template id="live-card-tpl">
-  <a class="pointer-events-auto flex gap-3 items-start rounded-2xl bg-surface shadow-2xl border border-outline-variant/30 p-3 transition-all duration-300 opacity-0 -translate-y-2">
-    <span class="w-9 h-9 shrink-0 rounded-full bg-primary text-white flex items-center justify-center"><span class="material-symbols-outlined text-lg">notifications</span></span>
-    <span class="min-w-0 flex-1 text-sm text-on-surface break-words" data-text></span>
-    <span class="material-symbols-outlined text-on-surface-variant text-base" data-close role="button" aria-label="Dismiss">close</span>
+  <a class="pointer-events-auto flex gap-2 items-center rounded-xl bg-surface/95 backdrop-blur shadow-md border border-outline-variant/30 px-3 py-2 transition-opacity duration-500 opacity-0">
+    <span class="material-symbols-outlined text-primary text-base shrink-0" data-icon>notifications</span>
+    <span class="min-w-0 flex-1 text-xs text-on-surface-variant line-clamp-2" data-text></span>
+    <span class="material-symbols-outlined text-on-surface-variant/70 text-sm shrink-0" data-close role="button" aria-label="Dismiss">close</span>
   </a>
 </template>
 <script>
@@ -24,10 +27,15 @@ Live updates for signed-in people (see frontend/live.py).
   var baseTitle = document.title.replace(/^\(\d+\+?\)\s*/, '');
   var scrollKey = 'liveScroll:' + location.pathname + location.search;
 
-  // Put the reader back where they were after an automatic refresh.
+  // Put the reader back where they were after an automatic refresh, before anything is painted.
   try {
     var y = sessionStorage.getItem(scrollKey);
-    if (y !== null) { sessionStorage.removeItem(scrollKey); window.addEventListener('load', function () { window.scrollTo(0, +y); }); }
+    if (y !== null) {
+      sessionStorage.removeItem(scrollKey);
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      window.scrollTo(0, +y);
+      window.addEventListener('load', function () { if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, +y); });
+    }
   } catch (e) {}
 
   function userBusy() {
@@ -56,7 +64,9 @@ Live updates for signed-in people (see frontend/live.py).
     try {
       sessionStorage.setItem(scrollKey, String(window.scrollY));
       sessionStorage.setItem('liveCarry', JSON.stringify({ since: since, notes: recent }));
+      sessionStorage.setItem('liveReload', '1');
     } catch (e) {}
+    window.__liveLeaving = true;
     location.reload();
   }
   var pill = document.getElementById('live-pill');
@@ -87,21 +97,26 @@ Live updates for signed-in people (see frontend/live.py).
     document.title = (n ? '(' + (n > 9 ? '9+' : n) + ') ' : '') + baseTitle;
   }
 
-  function showCard(note) {
+  var SHOW_MS = 6000;
+  function showCard(note, carried) {
     var tpl = document.getElementById('live-card-tpl').content.firstElementChild.cloneNode(true);
     tpl.href = URL_OPEN + note.id + '/';
     tpl.querySelector('[data-text]').textContent = note.message;
     var icon = { repair_task: 'build', payment_received: 'payments', guest_request: 'support_agent', stay_update: 'hotel', booking_cancelled: 'event_busy' }[note.type];
-    if (icon) tpl.querySelector('.material-symbols-outlined').textContent = icon;
+    if (icon) tpl.querySelector('[data-icon]').textContent = icon;
     var box = document.getElementById('live-cards');
-    box.prepend(tpl);
-    while (box.children.length > 3) box.lastElementChild.remove();
-    requestAnimationFrame(function () { tpl.classList.remove('opacity-0', '-translate-y-2'); });
-    function close() { tpl.classList.add('opacity-0', '-translate-y-2'); setTimeout(function () { tpl.remove(); }, 300); }
+    box.appendChild(tpl);
+    while (box.children.length > 2) box.firstElementChild.remove();
+    // A note carried over a live refresh is already on screen: show it as it was, no fade-in.
+    if (carried) tpl.classList.remove('opacity-0');
+    else requestAnimationFrame(function () { requestAnimationFrame(function () { tpl.classList.remove('opacity-0'); }); });
+    var left = carried && note.until ? Math.max(1500, note.until - Date.now()) : SHOW_MS;
+    note.until = Date.now() + left;
+    function close() { tpl.classList.add('opacity-0'); setTimeout(function () { tpl.remove(); }, 500); }
     tpl.querySelector('[data-close]').addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); close(); });
-    setTimeout(close, 8000);
+    setTimeout(close, left);
     recent.push(note);
-    setTimeout(function () { recent = recent.filter(function (n) { return n !== note; }); }, 8000);
+    setTimeout(function () { recent = recent.filter(function (n) { return n !== note; }); }, left);
   }
 
   function poll() {
@@ -112,8 +127,7 @@ Live updates for signed-in people (see frontend/live.py).
       .then(function (d) {
         if (!d) return;
         var fresh = (d.notes || []).slice().reverse();
-        fresh.forEach(showCard);
-        if (fresh.length && navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
+        fresh.forEach(function (n) { showCard(n, false); });
         since = d.latest_id;
         setBell(d.unread);
         if (sig !== null && d.sig !== sig && mode === 'refresh') markStale();
@@ -132,7 +146,7 @@ Live updates for signed-in people (see frontend/live.py).
   try {
     var carry = JSON.parse(sessionStorage.getItem('liveCarry') || 'null');
     sessionStorage.removeItem('liveCarry');
-    if (carry) { since = carry.since; (carry.notes || []).forEach(showCard); }
+    if (carry) { since = carry.since; (carry.notes || []).forEach(function (n) { showCard(n, true); }); }
   } catch (e) {}
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { clearTimeout(timer); poll(); } });
   window.addEventListener('focus', function () { clearTimeout(timer); poll(); });
