@@ -19,16 +19,16 @@
 
 <main class="mx-auto max-w-2xl pt-24 pb-16 px-4">
   <!-- Profile Header Card -->
-  <section class="card p-8 mb-6">
-    <div class="flex items-center gap-6 mb-8">
+  <section class="card p-5 sm:p-8 mb-6">
+    <div class="flex items-center gap-4 sm:gap-6 mb-2 sm:mb-8">
       {% if request.user.profile_picture %}
       <img src="{{ request.user.profile_picture.url }}" alt="Profile picture" class="avatar avatar-xl ring-4 ring-primary-fixed">
       {% else %}
       <div class="avatar avatar-initials avatar-xl ring-4 ring-primary-fixed">{{ request.user.first_name|default:request.user.username|first|upper }}</div>
       {% endif %}
-      <div>
+      <div class="min-w-0">
         <h1 class="font-headline-lg text-headline-lg text-on-surface font-bold">{{ request.user.get_full_name|default:request.user.username }}</h1>
-        <p class="text-on-surface-variant flex items-center gap-1 mt-1">
+        <p class="text-on-surface-variant flex items-center gap-1 mt-1 break-all">
           <span class="material-symbols-outlined" style="font-size: 16px;">mail</span>
           {{ request.user.email }}
         </p>
@@ -38,7 +38,7 @@
   </section>
 
   <!-- Edit Profile Form -->
-  <section class="card p-8">
+  <section class="card p-5 sm:p-8">
     <div class="flex items-center gap-3 mb-6">
       <div class="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
         <span class="material-symbols-outlined text-primary">edit</span>
@@ -124,7 +124,7 @@
   </section>
 
   <!-- Two-Factor Authentication -->
-  <section class="card p-8 mt-6">
+  <section class="card p-5 sm:p-8 mt-6">
     <div class="flex items-center gap-3 mb-4">
       <div class="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
         <span class="material-symbols-outlined text-primary">verified_user</span>
@@ -156,7 +156,7 @@
   </section>
 
   <!-- Account Actions -->
-  <section class="card p-8 mt-6">
+  <section class="card p-5 sm:p-8 mt-6">
     <div class="flex items-center gap-3 mb-4">
       <div class="w-10 h-10 rounded-lg bg-error/10 flex items-center justify-center">
         <span class="material-symbols-outlined text-error">logout</span>

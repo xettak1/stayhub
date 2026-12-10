@@ -12,7 +12,7 @@
       <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Today at the desk</h2>
       <p class="text-on-surface-variant">{% now "l, j F" %} · welcome guests in, see them out.</p>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       <a href="{% url 'walkin_booking' %}" class="btn btn-primary rounded-xl"><span class="material-symbols-outlined">person_add</span> Walk-in booking</a>
       <a href="{% url 'staff_reservations' %}" class="btn btn-outline rounded-xl"><span class="material-symbols-outlined">search</span> Find a booking</a>
     </div>

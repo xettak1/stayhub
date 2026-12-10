@@ -859,3 +859,19 @@
 @media (min-width: 769px) {
   .hide-desktop { display: none !important; }
 }
+/* --- Small screens: progress steps fit a phone (only the current step keeps its label) --- */
+@media (max-width: 480px) {
+  .step { gap: 6px; min-width: 0; }
+  .step:not(:last-child)::after { margin: 0 6px; }
+  .step-label { display: none; }
+  .step.active .step-label { display: inline; }
+}
+
+/* --- Safety net for every page: nothing pushes the page wider than the screen --- */
+body { overflow-x: clip; }
+img, video, canvas, svg { max-width: 100%; }
+
+/* Wide tables keep readable columns on phones and scroll sideways inside their card */
+@media (max-width: 768px) {
+  .overflow-x-auto > table { min-width: 640px; }
+}
