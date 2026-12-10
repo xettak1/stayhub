@@ -16,7 +16,7 @@
       </div>
     </div>
     <div class="flex items-center gap-2">
-      <a href="{% url 'manager_dashboard' %}" aria-label="Back to Dashboard" class="btn btn-icon btn-ghost">
+      <a href="{% url staff_home %}" aria-label="Back to Dashboard" class="btn btn-icon btn-ghost">
         <span class="material-symbols-outlined">arrow_back</span>
       </a>
       <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Log out">
@@ -116,7 +116,7 @@
 
       <!-- Buttons -->
       <div class="flex items-center justify-end gap-3">
-        <a href="{% url 'manager_dashboard' %}" class="btn btn-ghost">Cancel</a>
+        <a href="{% url staff_home %}" class="btn btn-ghost">Cancel</a>
         <button type="submit" class="btn btn-primary">
           <span class="material-symbols-outlined text-base">save</span>
           Save Changes

@@ -798,6 +798,22 @@ class StaffDashboardOperationsTests(TestCase):
         self.assertIn("Record payment", acc_body)
         self.assertIn("Export CSV", acc_body)
 
+    def test_back_links_return_each_role_to_its_own_dashboard(self):
+        manager = Staff.objects.create_user(
+            username="back-manager@test.example", email="back-manager@test.example",
+            password="ManagerPass123", staff_name="Back Manager", role="manager", hotel=self.hotel,
+        )
+        homes = {manager: "/manager/", self.receptionist: "/receptionist/",
+                 self.accountant: "/accountant/", self.housekeeper: "/housekeeping/"}
+        for user, home in homes.items():
+            client = Client()
+            client.force_login(user)
+            body = client.get("/staff-profile/").content.decode()
+            self.assertIn(f'href="{home}" aria-label="Back to Dashboard"', body, user.role)
+            others = set(homes.values()) - {home}
+            for other in others:
+                self.assertNotIn(f'href="{other}" aria-label="Back to Dashboard"', body, user.role)
+
     def test_each_role_reaches_only_its_own_pages_and_actions(self):
         manager = Staff.objects.create_user(
             username="matrix-manager@test.example", email="matrix-manager@test.example",
