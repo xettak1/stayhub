@@ -254,7 +254,7 @@
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.getAttribute('data-tab')); history.replaceState(null, '', '#' + t.getAttribute('data-tab')); }); });
   document.querySelectorAll('[data-goto]').forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-goto'), true); history.replaceState(null, '', '#' + b.getAttribute('data-goto')); }); });
   var saved = ''; try { saved = sessionStorage.getItem('stayTab') || ''; } catch (e) {}
-  show(location.hash.slice(1) || saved || 'room-service', !!location.hash);
+  show(location.hash.slice(1) || saved || 'room-service', !!location.hash && !window.__liveQuiet);
 
   // Menu sections
   document.querySelectorAll('[data-cat]').forEach(function (chip) {

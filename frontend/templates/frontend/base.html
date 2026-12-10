@@ -30,6 +30,30 @@
 <link rel="stylesheet" href="{% static 'frontend/css/base.css' %}">
 <link rel="stylesheet" href="{% static 'frontend/css/components.css' %}">
 
+<!-- Live updates (components/_live.html): when a page refreshes itself because
+     its data changed, crossfade old → new instead of flashing white, and don't
+     replay entrance animations, so the change is barely noticeable.
+     Ordinary link clicks are not affected. -->
+<style>
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+html.live-quiet *, html.live-quiet *::before, html.live-quiet *::after { animation: none !important; transition: none !important; }
+</style>
+<script>
+(function () {
+  var quiet = false;
+  try { quiet = sessionStorage.getItem('liveReload') === '1'; sessionStorage.removeItem('liveReload'); } catch (e) {}
+  window.__liveQuiet = quiet;
+  if (quiet) {
+    document.documentElement.classList.add('live-quiet');
+    window.addEventListener('load', function () { setTimeout(function () { document.documentElement.classList.remove('live-quiet'); }, 400); });
+  }
+  // Only live refreshes get the crossfade; normal navigation stays as it was.
+  window.addEventListener('pagereveal', function (e) { if (e.viewTransition && !quiet) e.viewTransition.skipTransition(); });
+  window.addEventListener('pageswap', function (e) { if (e.viewTransition && !window.__liveLeaving) e.viewTransition.skipTransition(); });
+})();
+</script>
+
 {% block extra_style %}{% endblock %}
 
 {% block extra_head %}{% endblock %}
