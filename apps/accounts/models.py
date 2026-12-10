@@ -21,7 +21,20 @@ class Staff(AbstractUser):
     hired_at    = models.DateTimeField(auto_now_add=True)
     profile_picture = models.FileField(upload_to="profile_pictures/", blank=True, null=True)
     two_factor_enabled = models.BooleanField(default=False, help_text="Require a one-time code by email/SMS when signing in.")
- 
+
+    class Employment(models.TextChoices):
+        ACTIVE    = "active",    "Active"
+        SUSPENDED = "suspended", "Suspended"
+        DISMISSED = "dismissed", "Dismissed"
+
+    # HR (apps.accounts.hr): pay and employment status. Suspended or dismissed
+    # staff can't sign in (is_active follows employment_status), but their
+    # records stay so past payments, repairs and bookings still show who did them.
+    monthly_salary    = models.DecimalField(max_digits=12, decimal_places=2, default=0, db_default=0)
+    employment_status = models.CharField(max_length=10, choices=Employment.choices, default="active", db_default="active")
+    status_reason     = models.CharField(max_length=255, blank=True, default="", db_default="")
+    status_changed_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         db_table = "staff"
 
@@ -53,3 +66,22 @@ class Staff(AbstractUser):
 
     def __str__(self):
         return f"{self.staff_name} ({self.role})"
+
+
+class PayChange(models.Model):
+    """Every change to a staff member's pay: a raise, a cut, or the starting salary."""
+
+    staff = models.ForeignKey(Staff, on_delete=models.CASCADE, related_name="pay_changes")
+    old_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    new_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    reason = models.CharField(max_length=255, blank=True)
+    changed_by = models.ForeignKey(Staff, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "staff_pay_change"
+        ordering = ["-created_at", "-pk"]
+
+    @property
+    def difference(self):
+        return self.new_amount - self.old_amount
