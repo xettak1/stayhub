@@ -244,6 +244,33 @@ class RoomServiceAndComplaintTests(StayBase):
         self.assertEqual(complaint.status, Complaint.Status.RESOLVED)
         self.assertIsNotNone(complaint.resolved_at)
 
+    def test_reply_notifies_guest_and_repair_alerts_housekeeping(self):
+        desk, keeper = self.staff("receptionist"), self.staff("housekeeping")
+        complaint = complaints.file_complaint(self.resv, "broken", "The AC is not cooling at all")
+        self.assertFalse(keeper.notifications.exists())  # a complaint alone goes to the desk, not housekeeping
+        complaints.respond(complaint, Complaint.Status.IN_PROGRESS, "A technician is on the way", desk)
+        note = self.guest.notifications.get()
+        self.assertIn("A technician is on the way", note.message)
+        self.assertEqual(note.link, reverse("guest_stay") + "#complaints")
+        self.assertFalse(keeper.notifications.exists())  # a reply without "send to maintenance" opens no task
+
+        complaints.respond(complaint, Complaint.Status.IN_PROGRESS, "", desk, send_to_maintenance=True)
+        task = keeper.notifications.get()
+        self.assertIn("Repair needed in room 101", task.message)
+        self.assertEqual(task.notification_type, "repair_task")
+        self.assertEqual(self.guest.notifications.count(), 2)
+
+    def test_order_updates_and_refunds_notify_the_guest(self):
+        desk = self.staff("receptionist")
+        order = orders.place_order(self.resv, self.service, 1)
+        orders.set_status(order, ServiceRequest.RequestStatus.COMPLETED, desk)
+        self.assertIn("delivered", self.guest.notifications.get().message)
+        ledger.add_line(self.resv.invoice, InvoiceLine.Kind.ADJUSTMENT, "Goodwill", D("-100"))  # the order added 56
+        refund = booking_payments.record_refund(self.resv.invoice, "20", Payment.PaymentMethod.CASH, desk)
+        latest = self.guest.notifications.order_by("-pk").first()
+        self.assertIn("refunded you GH₵20.00", latest.message)
+        self.assertEqual(latest.link, reverse("receipt", args=[refund.pk]))
+
     def test_staff_endpoints_respect_duty_and_hotel(self):
         complaint = complaints.file_complaint(self.resv, "noise", "Loud generator outside")
         payload = {"id": complaint.pk, "status": "in_progress", "response": "Looking into it"}
@@ -274,6 +301,33 @@ class GuestPagesTests(StayBase):
                                content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
 
+    def test_bell_shows_unread_count_and_list_is_private(self):
+        from apps.notifications.alerts import notify_guest
+
+        resv = self.book(self.r101, day(0, 1), day(2), S.CHECKED_IN)
+        note = notify_guest(self.guest, "The hotel replied about your noise problem.", link=reverse("guest_stay") + "#complaints")
+        other = Guest.objects.create(guest_name="Kofi", guest_email="kofi@x.test", id_number="P2")
+        notify_guest(other, "Not for Ama")
+        client = self.guest_client()
+        stay = client.get(reverse("guest_stay"))
+        self.assertContains(stay, "Notifications, 1 unread")
+        listing = client.get(reverse("notifications"))
+        self.assertContains(listing, "The hotel replied about your noise problem.")
+        self.assertNotContains(listing, "Not for Ama")
+        note.refresh_from_db()
+        self.assertTrue(note.is_read)
+        self.assertNotContains(client.get(reverse("guest_stay")), "unread")
+        opened = client.get(reverse("notification_open", args=[note.pk]))
+        self.assertRedirects(opened, reverse("guest_stay") + "#complaints", fetch_redirect_response=False)
+        foreign = other.notifications.get()
+        self.assertEqual(client.get(reverse("notification_open", args=[foreign.pk])).status_code, 404)
+        # Staff get their own list on the same page
+        desk = self.staff("receptionist")
+        staff_client = Client()
+        staff_client.force_login(desk)
+        self.assertEqual(staff_client.get(reverse("notifications")).status_code, 200)
+        self.assertEqual(resv.status, S.CHECKED_IN)
+
     def test_receipt_and_bill_are_private(self):
         resv = self.book(self.r101, day(1), day(2))
         payment = resv.invoice.payments.first()
@@ -283,6 +337,42 @@ class GuestPagesTests(StayBase):
         stranger = Client()
         stranger.force_login(self.staff("receptionist", self.other_hotel))
         self.assertEqual(stranger.get(reverse("receipt", args=[payment.pk])).status_code, 403)
+
+    def test_guest_cancels_unpaid_booking_and_the_desk_is_told(self):
+        desk, manager, accountant = self.staff("receptionist"), self.staff("manager"), self.staff("accountant")
+        pending = self.book(self.r101, day(3), day(5), S.PENDING, paid=False)
+        paid = self.book(self.r102, day(3), day(5), S.CONFIRMED)
+        client = self.guest_client()
+        self.assertContains(client.get(reverse("reservation_detail", args=[pending.pk])), 'id="btn-guest-cancel"')
+        self.assertNotContains(client.get(reverse("reservation_detail", args=[paid.pk])), 'id="btn-guest-cancel"')
+
+        cancel = lambda r: client.post(reverse("api_guest_cancel_booking"), data=json.dumps({"reservation_id": r.pk}),
+                                       content_type="application/json")
+        self.assertEqual(cancel(paid).status_code, 409)
+        paid.refresh_from_db()
+        self.assertEqual(paid.status, S.CONFIRMED)  # paid bookings go through the desk
+
+        response = cancel(pending)
+        self.assertEqual(response.status_code, 200, response.content)
+        pending.refresh_from_db()
+        self.assertEqual((pending.status, pending.cancelled_by), (S.CANCELLED, "guest"))
+        self.assertIsNotNone(pending.cancelled_at)
+        for staff in (desk, manager):
+            note = staff.notifications.get()
+            self.assertIn(f"cancelled booking #{pending.pk}", note.message)
+            self.assertEqual(note.link, reverse("reservation_detail", args=[pending.pk]))
+        self.assertFalse(accountant.notifications.exists())
+        staff_client = Client()
+        staff_client.force_login(desk)
+        self.assertContains(staff_client.get(reverse("reservation_detail", args=[pending.pk])), "cancelled by the guest")
+
+        # Someone else's booking, and staff, can't use the guest endpoint
+        other = Guest.objects.create(guest_name="Kofi", guest_email="kofi@x.test", id_number="P2")
+        theirs = Reservation.objects.create(guest=other, hotel=self.hotel, check_in=day(8), check_out=day(9))
+        self.assertEqual(cancel(theirs).status_code, 404)
+        desk_try = staff_client.post(reverse("api_guest_cancel_booking"), data=json.dumps({"reservation_id": theirs.pk}),
+                                     content_type="application/json")
+        self.assertEqual(desk_try.status_code, 403)
 
 
 class IncomeStatementTests(StayBase):

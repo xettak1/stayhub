@@ -116,6 +116,10 @@ def guest_stay(request):
         "departures": reservation.early_departures.exclude(status=EarlyDeparture.Status.REQUESTED)[:5],
         "fee_nights": changes.fee_nights(),
         "today": timezone.localdate(),
+        # Tab badges: things still under way
+        "active_orders": reservation.service_requests.filter(status__in=(
+            ServiceRequest.RequestStatus.PENDING, ServiceRequest.RequestStatus.IN_PROGRESS)).count(),
+        "open_complaints": reservation.complaints.exclude(status=Complaint.Status.RESOLVED).count(),
         **stay_summary(reservation),
     }
     return render(request, "frontend/guest_stay.html", context)
@@ -312,7 +316,7 @@ def staff_complaint_respond(request):
                                 send_to_maintenance=bool(payload.get("send_to_maintenance")))
     except BookingError as exc:
         return _error(exc)
-    note = " A repair task was opened for housekeeping." if payload.get("send_to_maintenance") else ""
+    note = " A repair task was opened and housekeeping was alerted." if payload.get("send_to_maintenance") else ""
     return JsonResponse({"detail": f"Complaint #{complaint.pk} is now {complaint.get_status_display().lower()}.{note}"})
 
 

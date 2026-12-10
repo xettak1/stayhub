@@ -88,11 +88,17 @@
       {% if c.response %}<p class="text-sm mt-2 rounded-lg bg-primary/5 p-2"><span class="font-semibold text-primary">Last reply:</span> {{ c.response }}</p>{% endif %}
       {% if c.maintenance_id %}<p class="text-xs text-on-surface-variant mt-1">Repair task #{{ c.maintenance_id }} open for housekeeping.</p>{% endif %}
       <textarea class="input mt-3 min-h-[70px] py-2" maxlength="2000" placeholder="Reply to the guest, e.g. “A technician is on the way.”" data-reply></textarea>
+      {% if c.room and not c.maintenance_id %}
+      <label class="flex items-start gap-2 mt-3 text-sm cursor-pointer">
+        <input type="checkbox" class="h-4 w-4 mt-0.5" data-maintenance {% if c.category == 'broken' or c.category == 'room' %}checked{% endif %}>
+        <span>Also send to maintenance: opens a repair task for room {{ c.room.room_number }} and alerts housekeeping{% if c.category == 'broken' or c.category == 'room' %} <span class="text-on-surface-variant">(ticked because this is about the room)</span>{% endif %}</span>
+      </label>
+      {% endif %}
       <div class="flex flex-wrap gap-2 mt-3">
-        {% if c.status == 'open' %}<button class="btn btn-outline btn-sm" data-respond="in_progress">Acknowledge & reply</button>{% else %}<button class="btn btn-outline btn-sm" data-respond="in_progress">Send reply</button>{% endif %}
-        {% if c.room and not c.maintenance_id %}<button class="btn btn-outline btn-sm" data-respond="in_progress" data-maintenance>Send to maintenance</button>{% endif %}
+        <button class="btn btn-outline btn-sm" data-respond="in_progress">{% if c.status == 'open' %}Acknowledge & reply{% else %}Send reply{% endif %}</button>
         <button class="btn btn-primary btn-sm" data-respond="resolved">Mark resolved</button>
       </div>
+      <p class="text-xs text-on-surface-variant mt-2">The guest is notified of your reply straight away.</p>
     </article>
     {% empty %}
     <div class="card p-8 text-center text-on-surface-variant">No open complaints. 🎉</div>
@@ -126,7 +132,7 @@
         id: card.getAttribute('data-complaint'),
         status: btn.getAttribute('data-respond'),
         response: card.querySelector('[data-reply]').value,
-        send_to_maintenance: btn.hasAttribute('data-maintenance')
+        send_to_maintenance: !!(card.querySelector('[data-maintenance]') || {}).checked
       }).then(done).catch(function (e) { StayHub.Toast.error(e.message); btn.disabled = false; });
     });
   });

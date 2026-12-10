@@ -76,6 +76,7 @@
               <span class="badge {% if reservation.status == 'Confirmed' %}badge-success{% elif reservation.status == 'Pending' %}badge-warning{% elif reservation.status == 'Checked_In' %}badge-primary{% elif reservation.status == 'Checked_Out' %}badge-outline{% elif reservation.status == 'Cancelled' or reservation.status == 'No_Show' %}badge-error{% else %}badge-outline{% endif %} text-[10px]">
                 {{ reservation.status|title }}
               </span>
+              {% if reservation.status == 'Cancelled' and reservation.cancelled_by %}<span class="block text-[10px] text-on-surface-variant mt-1">{% if reservation.cancelled_by == 'guest' %}by guest{% elif reservation.cancelled_by == 'system' %}unpaid, expired{% else %}by hotel{% endif %}</span>{% endif %}
             </td>
             <td class="py-3 text-right">
               <a href="{% url 'reservation_detail' reservation_id=reservation.id %}" class="btn btn-outline btn-sm">

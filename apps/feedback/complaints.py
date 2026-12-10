@@ -13,10 +13,12 @@ How a complaint works, from the guest's message to "resolved":
 """
 
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.common.roles import staff_or_none
-from apps.notifications.alerts import notify_hotel
+from apps.notifications.alerts import notify_guest, notify_hotel
+from apps.notifications.models import Notification
 from apps.reservations.booking.errors import BookingError
 from apps.reservations.models import Reservation
 from apps.rooms.models import Maintenance
@@ -55,15 +57,18 @@ def respond(complaint, status, response="", actor=None, send_to_maintenance=Fals
     response = (response or "").strip()
     if status == C.RESOLVED and not (response or complaint.response):
         raise BookingError("Write a short reply telling the guest how it was resolved.", 400)
+    if send_to_maintenance and complaint.room is None:
+        raise BookingError("This complaint isn't linked to a room.", 400)
+    old_status, old_response = complaint.status, complaint.response
+    opened_task = False
     with transaction.atomic():
         if send_to_maintenance:
-            if complaint.room is None:
-                raise BookingError("This complaint isn't linked to a room.", 400)
             if complaint.maintenance_id is None:
                 complaint.maintenance = Maintenance.objects.create(
                     room=complaint.room, hotel_id=complaint.hotel_id, staff=None,
                     issue=f"Guest complaint #{complaint.pk}: {complaint.description[:500]}",
                 )
+                opened_task = True
             if status == C.OPEN:
                 status = C.IN_PROGRESS
         complaint.status = status
@@ -73,4 +78,33 @@ def respond(complaint, status, response="", actor=None, send_to_maintenance=Fals
             complaint.handled_by = actor
         complaint.resolved_at = timezone.now() if status == C.RESOLVED else None
         complaint.save()
+
+        if opened_task:
+            notify_hotel(
+                complaint.hotel_id,
+                f"{'URGENT ' if complaint.urgent else ''}Repair needed in room {complaint.room.room_number} "
+                f"(guest complaint, {complaint.get_category_display()}): {complaint.description[:140]}",
+                roles=("housekeeping", "manager"), kind=Notification.NotificationType.REPAIR_TASK,
+                link=reverse("housekeeping_dashboard"),
+            )
+        _tell_guest(complaint, old_status, old_response, opened_task)
     return complaint
+
+
+def _tell_guest(complaint, old_status, old_response, opened_task):
+    """Let the guest know their complaint moved on: a reply, a repair, or resolved."""
+    replied = complaint.response and complaint.response != old_response
+    if not (replied or opened_task or complaint.status != old_status):
+        return
+    text = complaint.description if len(complaint.description) <= 60 else complaint.description[:57].rstrip() + "…"
+    about = f"your report “{text}”"
+    if complaint.status == C.RESOLVED:
+        headline = f"Resolved: {about}."
+    elif opened_task:
+        headline = f"A repair is booked for {about}."
+    elif replied:
+        headline = f"The hotel replied to {about}."
+    else:
+        headline = f"The hotel is looking into {about}."
+    message = f"{headline} Hotel: “{complaint.response}”" if replied else headline
+    notify_guest(complaint.guest, message, link=reverse("guest_stay") + "#complaints")

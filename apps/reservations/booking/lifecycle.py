@@ -113,8 +113,11 @@ def check_out(reservation):
     return rooms
 
 
-def cancel(reservation, no_show=False):
-    """Cancel a booking that hasn't started, or mark a no-show from arrival day."""
+def cancel(reservation, no_show=False, by="staff"):
+    """Cancel a booking that hasn't started, or mark a no-show from arrival day.
+
+    ``by`` records who cancelled: "staff", "guest" or "system" (a lapsed unpaid hold).
+    """
     if reservation.status not in NOT_STARTED:
         raise BookingError(
             f"Only pending or confirmed reservations can be cancelled (this one is {reservation.get_status_display()})."
@@ -124,11 +127,49 @@ def cancel(reservation, no_show=False):
 
     with transaction.atomic():
         reservation.status = S.NO_SHOW if no_show else S.CANCELLED
-        reservation.save(update_fields=["status"])
+        fields = ["status"]
+        if not no_show:
+            reservation.cancelled_at, reservation.cancelled_by = timezone.now(), by
+            fields += ["cancelled_at", "cancelled_by"]
+        reservation.save(update_fields=fields)
         Invoice.objects.filter(reservation=reservation, status=Invoice.InvoiceStatus.UNPAID).update(
             status=Invoice.InvoiceStatus.VOID
         )
         Room.objects.filter(reservation=reservation).exclude(status=Room.RoomStatus.OCCUPIED).update(reservation=None)
+    return reservation
+
+
+def cancel_by_guest(reservation):
+    """The guest cancels a booking they haven't paid for yet. Free: no money has changed hands.
+
+    Paid bookings go through the front desk, which handles the refund. The hotel's
+    receptionists and manager are told straight away.
+    """
+    from django.urls import reverse
+
+    from apps.billing import ledger
+    from apps.notifications.alerts import notify_hotel
+
+    if reservation.status == S.CONFIRMED:
+        raise BookingError("This booking is paid, so the hotel has to cancel it and arrange your refund. "
+                           "Please call or message the front desk.")
+    if reservation.status != S.PENDING:
+        raise BookingError(f"This booking is {reservation.get_status_display().lower()} and can't be cancelled.")
+    invoice = Invoice.objects.filter(reservation=reservation).first()
+    if invoice is not None and ledger.amount_paid(invoice) > 0:
+        raise BookingError("Part of this booking is already paid, so the front desk has to cancel it and "
+                           "arrange your refund. Please contact the hotel.")
+    with transaction.atomic():
+        cancel(reservation, by="guest")
+        stay = Stay.of(reservation)
+        rooms = ", ".join(Room.objects.filter(room_reservations__resv=reservation).values_list("room_number", flat=True))
+        notify_hotel(
+            reservation.hotel_id,
+            f"{reservation.guest.guest_name} cancelled booking #{reservation.pk} "
+            f"({stay.arrival_date:%d %b} to {stay.departure_date:%d %b}{', room ' + rooms if rooms else ''}) "
+            f"before paying. The room is free again.",
+            kind="booking_cancelled", link=reverse("reservation_detail", args=[reservation.pk]),
+        )
     return reservation
 
 
@@ -146,6 +187,6 @@ def expire_unpaid_holds():
     )
     count = 0
     for reservation in stale:
-        cancel(reservation)
+        cancel(reservation, by="system")
         count += 1
     return count

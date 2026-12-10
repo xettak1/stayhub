@@ -989,6 +989,7 @@ def my_bookings(request):
     })
 
 
+@ensure_csrf_cookie
 def reservation_detail(request, reservation_id):
     """Full details for a single reservation.
 
@@ -1061,6 +1062,7 @@ def reservation_detail(request, reservation_id):
         "rooms": rooms,
         "nights": nights,
         "is_staff": is_staff and request.user.is_authenticated,
+        "is_owner": bool(is_owner) and not is_staff,
         "can_manage_operations": can_manage_operations,
         "available_assignable_rooms": available_assignable_rooms,
         "can_move_rooms": can_move_rooms,
@@ -1068,6 +1070,26 @@ def reservation_detail(request, reservation_id):
         "move_nights": move_nights,
         "room_moves": reservation.room_moves.select_related("from_room", "to_room", "moved_by"),
     })
+
+
+@require_http_methods(["POST"])
+def api_guest_cancel_booking(request):
+    """The signed-in guest cancels their own unpaid booking."""
+    if not request.user.is_authenticated or _staff_home(request.user):
+        return JsonResponse({"detail": "Sign in as the guest who made this booking."}, status=403)
+    payload = _payload_json(request)
+    if payload is None:
+        return JsonResponse({"detail": BAD_REQUEST_MESSAGE}, status=400)
+    reservation = Reservation.objects.select_related("guest").filter(
+        pk=payload.get("reservation_id"), guest__guest_email__iexact=request.user.email or "",
+    ).first()
+    if reservation is None:
+        return JsonResponse({"detail": "Booking not found."}, status=404)
+    try:
+        lifecycle.cancel_by_guest(reservation)
+    except BookingError as exc:
+        return JsonResponse({"detail": exc.message}, status=exc.status)
+    return JsonResponse({"detail": f"Booking #{reservation.pk} is cancelled. You were not charged."})
 
 
 def team(request):

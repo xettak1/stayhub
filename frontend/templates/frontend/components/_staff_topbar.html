@@ -10,7 +10,8 @@
         <p class="text-[10px] text-on-surface-variant uppercase tracking-wider">{{ subtitle }}</p>
       </div>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-1 sm:gap-2">
+      {% include "frontend/components/_notif_bell.html" %}
       <a href="{% url 'profile' %}" class="btn btn-icon btn-ghost" aria-label="Profile"><span class="material-symbols-outlined">person</span></a>
       <a href="{% url 'logout' %}" class="btn btn-icon btn-ghost" aria-label="Sign out"><span class="material-symbols-outlined">logout</span></a>
     </div>
