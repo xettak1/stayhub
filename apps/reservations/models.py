@@ -43,15 +43,52 @@ class Reservation(models.Model):
     # unpaid hold that lapsed), and when.
     cancelled_at     = models.DateTimeField(null=True, blank=True)
     cancelled_by     = models.CharField(max_length=10, blank=True, default="", db_default="")
+    # What guests and staff quote: "SH-4K7Q-9MXT" (see new_reference). The
+    # database id stays internal, so booking numbers can't be guessed or counted.
+    reference        = models.CharField(max_length=12, unique=True, editable=False)
 
     class Meta:
         db_table = "reservation"
 
+    def save(self, *args, **kwargs):
+        if not self.reference:
+            self.reference = new_reference()
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"reference"}
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return (
-            f"Reservation #{self.pk} — {self.guest.guest_name} "
+            f"Reservation {self.reference} — {self.guest.guest_name} "
             f"({self.check_in.date()} to {self.check_out.date()})"
         )
+
+
+# Letters and digits that can't be mistaken for each other when read out or
+# typed from a phone screen: no 0/O, 1/I/L, or U.
+REFERENCE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def new_reference():
+    """A fresh booking reference, e.g. SH-4K7Q-9MXT (30^8 ≈ 650 billion possibilities)."""
+    import secrets
+
+    while True:
+        code = "".join(secrets.choice(REFERENCE_ALPHABET) for _ in range(8))
+        reference = f"SH-{code[:4]}-{code[4:]}"
+        if not Reservation.objects.filter(reference=reference).exists():
+            return reference
+
+
+def normalise_reference(text):
+    """What a person typed ("sh 4k7q9mxt", "4K7Q-9MXT") as a stored reference, or ""."""
+    code = "".join(ch for ch in (text or "").upper() if ch.isalnum())
+    if code.startswith("SH"):
+        code = code[2:]
+    if len(code) != 8 or any(ch not in REFERENCE_ALPHABET for ch in code):
+        return ""
+    return f"SH-{code[:4]}-{code[4:]}"
 
 
 class RoomReservation(models.Model):

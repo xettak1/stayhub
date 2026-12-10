@@ -1,6 +1,6 @@
 {% extends "frontend/base.html" %}
 {% load static humanize %}
-{% block title %}StayHub | Reservation #{{ reservation.id }}{% endblock %}
+{% block title %}StayHub | Booking {{ reservation.reference }}{% endblock %}
 {% block body_class %}bg-background text-on-surface{% endblock %}
 {% block live %}refresh{% endblock %}
 {% block content %}
@@ -15,7 +15,7 @@
                 <span class="material-symbols-outlined">arrow_back</span>
             </a>
             <div>
-                <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold tracking-tight leading-tight">Reservation #{{ reservation.id }}</h1>
+                <h1 class="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold tracking-tight leading-tight">Booking <span class="font-mono tracking-wide">{{ reservation.reference }}</span></h1>
                 <p class="text-[10px] text-on-surface-variant uppercase tracking-wider">{{ reservation.hotel.hotel_name|default:"StayHub" }}</p>
             </div>
         </div>
@@ -250,7 +250,7 @@
                 <div class="bg-surface-container rounded-xl p-4 space-y-2 mb-4">
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-on-surface-variant">Invoice</span>
-                        <span class="text-sm font-mono font-medium text-on-surface">#{{ invoice.id }}</span>
+                        <span class="text-sm font-mono font-medium text-on-surface">{{ invoice.number }}</span>
                     </div>
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-on-surface-variant">Total</span>
@@ -316,7 +316,7 @@
                             {% if is_staff %}
                                 Manage this booking from the operations view — check guests in/out, assign rooms, or record payments from the dashboards.
                             {% else %}
-                                Contact the hotel front desk and quote reservation <strong>#{{ reservation.id }}</strong> for assistance.
+                                Contact the hotel front desk and quote booking <strong class="font-mono">{{ reservation.reference }}</strong> for assistance.
                             {% endif %}
                         </p>
                     </div>
@@ -464,7 +464,7 @@
 (function () {
   var btn = document.getElementById('btn-guest-cancel');
   btn.addEventListener('click', function () {
-    if (!window.confirm('Cancel booking #{{ reservation.pk }}? ' + document.getElementById('cancel-policy').textContent.trim().replace(/\s+/g, ' '))) return;
+    if (!window.confirm('Cancel booking {{ reservation.reference }}? ' + document.getElementById('cancel-policy').textContent.trim().replace(/\s+/g, ' '))) return;
     btn.disabled = true;
     fetch('{% url "api_guest_cancel_booking" %}', {
       method: 'POST',

@@ -98,7 +98,7 @@ def check_out(reservation):
     invoice = Invoice.objects.filter(reservation=reservation).first()
     if invoice is not None and invoice.status != Invoice.InvoiceStatus.VOID and invoice.balance_due > 0:
         raise BookingError(
-            f"Invoice #{invoice.pk} still has GH₵{invoice.balance_due:,.2f} outstanding. Settle it before check-out."
+            f"Invoice {invoice.number} still has GH₵{invoice.balance_due:,.2f} outstanding. Settle it before check-out."
         )
 
     with transaction.atomic():
@@ -235,7 +235,7 @@ def cancel_by_guest(reservation):
             raise BookingError(terms.reason)
         cancel(reservation, by="guest", keep=terms.keep)
     invoice = Invoice.objects.filter(reservation=reservation).first()
-    sent = refunds.auto_refund(invoice, f"Booking #{reservation.pk} cancelled by the guest") if invoice and terms.refund else 0
+    sent = refunds.auto_refund(invoice, f"Booking {reservation.reference} cancelled by the guest") if invoice and terms.refund else 0
     terms.sent_to_paystack = sent
     stay = Stay.of(reservation)
     rooms = ", ".join(Room.objects.filter(room_reservations__resv=reservation).values_list("room_number", flat=True))
@@ -253,7 +253,7 @@ def cancel_by_guest(reservation):
             money += ". Accounts must refund it."
     notify_hotel(
         reservation.hotel_id,
-        f"{reservation.guest.guest_name} cancelled booking #{reservation.pk} "
+        f"{reservation.guest.guest_name} cancelled booking {reservation.reference} "
         f"({stay.arrival_date:%d %b} to {stay.departure_date:%d %b}{', room ' + rooms if rooms else ''}). "
         f"The room is free again.{money}",
         roles=("receptionist", "manager", "accountant") if terms.refund > sent else ("receptionist", "manager"),

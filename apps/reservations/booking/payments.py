@@ -108,7 +108,7 @@ def record_desk_payment(invoice, amount, method, actor=None):
     if invoice.status == Invoice.InvoiceStatus.VOID:
         raise BookingError("Voided invoices cannot receive payments.")
     if invoice.status == Invoice.InvoiceStatus.PAID:
-        raise BookingError(f"Invoice #{invoice.pk} is already fully paid.")
+        raise BookingError(f"Invoice {invoice.number} is already fully paid.")
     balance = invoice.balance_due
     if amount > balance:
         raise BookingError(f"Amount exceeds the balance of GH₵{balance}.", 400)
@@ -192,7 +192,7 @@ def _settle_booking(invoice, amount, outcome):
         if outcome.first_delivery:
             alert_managers(
                 reservation,
-                f"A payment of GH₵{amount} was received for reservation #{reservation.pk}, "
+                f"A payment of GH₵{amount} was received for reservation {reservation.reference}, "
                 f"which is {reservation.get_status_display()}. Refund the guest or rebook them.",
             )
         return
@@ -204,7 +204,7 @@ def _settle_booking(invoice, amount, outcome):
         if outcome.first_delivery:
             alert_managers(
                 reservation,
-                f"Reservation #{reservation.pk} was paid (GH₵{invoice.total_amount}) but its room was "
+                f"Reservation {reservation.reference} was paid (GH₵{invoice.total_amount}) but its room was "
                 "booked by another guest after the payment hold expired. Assign a different room "
                 "or refund the guest.",
             )

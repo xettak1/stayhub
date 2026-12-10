@@ -36,7 +36,7 @@
       {% for r in arrivals %}
       <div class="py-3 flex flex-wrap items-center justify-between gap-3">
         <a href="{% url 'reservation_detail' reservation_id=r.id %}" class="min-w-0">
-          <p class="font-medium hover:text-primary">{{ r.guest.guest_name }} <span class="text-xs text-on-surface-variant">#{{ r.id }}</span></p>
+          <p class="font-medium hover:text-primary">{{ r.guest.guest_name }} <span class="text-xs text-on-surface-variant font-mono">{{ r.reference }}</span></p>
           <p class="text-xs text-on-surface-variant">
             {% if r.desk_rooms %}Room {% for room in r.desk_rooms %}{{ room.room_number }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}No room assigned{% endif %}
             · until {{ r.check_out|date:"D j M" }}

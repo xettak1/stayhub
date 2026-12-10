@@ -41,7 +41,13 @@ class Invoice(models.Model):
         db_table = "invoice"
 
     def __str__(self):
-        return f"Invoice #{self.pk} — Resv #{self.reservation_id} [{self.status}]"
+        return f"Invoice {self.number} [{self.status}]"
+
+    @property
+    def number(self):
+        """What appears on the bill: INV-<year><month>-<serial>, e.g. INV-2612-00042."""
+        issued = self.issue_date.strftime("%y%m") if self.issue_date else "0000"
+        return f"INV-{issued}-{self.pk or 0:05d}"
 
     # ── Computed helpers (no extra DB column needed) ─────────
     @property
@@ -108,7 +114,7 @@ class Payment(models.Model):
     def __str__(self):
         return (
             f"Payment #{self.pk} — GH₵{self.amount} via {self.method} "
-            f"(Invoice #{self.invoice_id})"
+            f"(invoice {self.invoice_id})"
         )
 
     @property

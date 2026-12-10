@@ -50,7 +50,7 @@
     {% for d in departures_pending %}
     <div class="rounded-xl border border-outline-variant/30 p-4 mb-3" data-departure="{{ d.pk }}">
       <div class="flex flex-wrap justify-between gap-2">
-        <p class="font-medium">{{ d.resv.guest.guest_name }} · room {{ d.rooms }} <a class="text-xs text-primary" href="{% url 'reservation_detail' reservation_id=d.resv_id %}">#{{ d.resv_id }}</a></p>
+        <p class="font-medium">{{ d.resv.guest.guest_name }} · room {{ d.rooms }} <a class="text-xs text-primary" href="{% url 'reservation_detail' reservation_id=d.resv_id %}">{{ d.resv.reference }}</a></p>
         <p class="text-sm">Leaving <strong>{{ d.new_departure|date:"D j M" }}</strong> instead of {{ d.original_check_out|date:"D j M" }}</p>
       </div>
       {% if d.reason %}<p class="text-sm text-on-surface-variant mt-1">“{{ d.reason }}”</p>{% endif %}
@@ -93,7 +93,7 @@
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div class="min-w-0">
           <p class="font-semibold">{% if c.urgent %}<span class="badge badge-error mr-1">Urgent</span>{% endif %}{{ c.get_category_display }} · room {{ c.room.room_number|default:"?" }}</p>
-          <p class="text-xs text-on-surface-variant">{{ c.guest.guest_name }} · {{ c.created_at|naturaltime }} · <a class="text-primary" href="{% url 'reservation_detail' reservation_id=c.resv_id %}">#{{ c.resv_id }}</a>{% if c.handled_by %} · handled by {{ c.handled_by.staff_name }}{% endif %}</p>
+          <p class="text-xs text-on-surface-variant">{{ c.guest.guest_name }} · {{ c.created_at|naturaltime }} · <a class="text-primary" href="{% url 'reservation_detail' reservation_id=c.resv_id %}">{{ c.resv.reference }}</a>{% if c.handled_by %} · handled by {{ c.handled_by.staff_name }}{% endif %}</p>
         </div>
         <span class="badge {% if c.status == 'in_progress' %}badge-primary{% else %}badge-warning{% endif %}">{{ c.get_status_display }}</span>
       </div>

@@ -87,7 +87,8 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     # Serves /static/ directly from gunicorn (no nginx needed) in all envs.
     'whitenoise.middleware.WhiteNoiseMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
+    # Django's, but a stale cookie from another tab can't sign you out (apps/common/sessions.py).
+    'apps.common.sessions.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',

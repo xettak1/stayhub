@@ -402,7 +402,7 @@ class BookingJourneyTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
-        self.assertIn(f"#{reservation.id}", body)
+        self.assertIn(reservation.reference, body)
         self.assertIn("Journey Hotel", body)
         self.assertIn("Room 301", body)
 
@@ -412,7 +412,7 @@ class BookingJourneyTests(TestCase):
 
     def test_my_bookings_lists_only_own_reservations(self):
         reservation = self._book()
-        reservation_badge = f">#{reservation.id}<"
+        reservation_badge = f">{reservation.reference}<"
         self.client.force_login(self._guest_user(self.guest_email))
         response = self.client.get(reverse("my_bookings"))
         self.assertEqual(response.status_code, 200)
@@ -442,7 +442,7 @@ class BookingJourneyTests(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
-        self.assertIn(f"Reservation #{reservation.id}", body)
+        self.assertIn(reservation.reference, body)
         self.assertIn("Journey Hotel", body)
 
         # A different guest is denied.
@@ -459,7 +459,7 @@ class BookingJourneyTests(TestCase):
         self.client.force_login(manager)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f"Reservation #{reservation.id}")
+        self.assertContains(response, reservation.reference)
 
     def test_staff_reservations_list_renders_for_manager(self):
         reservation = self._book()
@@ -472,8 +472,39 @@ class BookingJourneyTests(TestCase):
         response = self.client.get(reverse("staff_reservations"))
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
-        self.assertIn(f"#{reservation.id}", body)
+        self.assertIn(reservation.reference, body)
         self.assertIn("Journey Guest", body)
+
+    def test_references_are_readable_and_searchable(self):
+        import re
+
+        from apps.reservations.models import normalise_reference
+
+        reservation = self._book()
+        self.assertRegex(reservation.reference, r"^SH-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$")
+        other = Reservation.objects.get()
+        other.pk, other.reference = None, ""
+        other.save()
+        self.assertNotEqual(reservation.reference, other.reference)
+        typed = re.sub(r"[-]", " ", reservation.reference.lower())
+        self.assertEqual(normalise_reference(typed), reservation.reference)
+
+        manager = Staff.objects.create_user(
+            username="journey-manager@example.com", email="journey-manager@example.com",
+            password="SafePass123", staff_name="Journey Manager", role="manager",
+            hotel=self.hotel,
+        )
+        self.client.force_login(manager)
+        found = self.client.get(reverse("staff_reservations"), {"q": typed})
+        self.assertContains(found, reservation.reference)
+        self.assertNotContains(found, other.reference)
+        missing = self.client.get(reverse("staff_reservations"), {"q": "SH-2222-2222"})
+        self.assertNotContains(missing, reservation.reference)
+
+        paid = self.client.get(reverse("staff_reservations"), {"paid": reservation.pk})
+        self.assertEqual(paid.context["paid_reservation"], reservation)
+        junk = self.client.get(reverse("staff_reservations"), {"paid": "abc"})
+        self.assertIsNone(junk.context["paid_reservation"])
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class WalkinBookingTests(TestCase):

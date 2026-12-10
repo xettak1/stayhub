@@ -36,10 +36,17 @@
       <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">All Reservations</h2>
       <p class="text-on-surface-variant text-sm">{{ reservations|length }} shown — newest first</p>
     </div>
+    <form method="get" class="flex gap-2 w-full sm:w-auto" role="search">
+      {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+      <input type="search" name="q" value="{{ query }}" class="input input-sm flex-1 sm:w-72" placeholder="Booking reference, guest name, email or phone" aria-label="Search reservations">
+      <button class="btn btn-primary btn-sm" type="submit"><span class="material-symbols-outlined text-base">search</span></button>
+    </form>
+  </section>
+  <section class="mb-6 -mt-3">
     <div class="flex flex-wrap gap-2">
       <a href="{% url 'staff_reservations' %}" class="btn {% if not status_filter %}btn-primary{% else %}btn-outline{% endif %} btn-sm">All</a>
       {% for value, label in status_choices %}
-      <a href="{% url 'staff_reservations' %}?status={{ value }}" class="btn {% if status_filter == value %}btn-primary{% else %}btn-outline{% endif %} btn-sm">{{ label }}</a>
+      <a href="{% url 'staff_reservations' %}?status={{ value }}{% if query %}&q={{ query|urlencode }}{% endif %}" class="btn {% if status_filter == value %}btn-primary{% else %}btn-outline{% endif %} btn-sm">{{ label }}</a>
       {% endfor %}
     </div>
   </section>
@@ -62,7 +69,7 @@
           {% for reservation in reservations %}
           <tr class="hover:bg-surface-container-low transition-colors">
             <td class="py-3">
-              <p class="font-semibold text-sm text-primary">#{{ reservation.id }}</p>
+              <p class="font-semibold text-sm text-primary font-mono">{{ reservation.reference }}</p>
               <p class="text-xs text-on-surface-variant">{{ reservation.booking_date|date:"M d, Y" }}</p>
             </td>
             <td class="py-3">

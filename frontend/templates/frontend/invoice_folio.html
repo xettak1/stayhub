@@ -1,6 +1,6 @@
 {% extends "frontend/base.html" %}
 {% load humanize %}
-{% block title %}Invoice #{{ invoice.pk }} | StayHub{% endblock %}
+{% block title %}Invoice {{ invoice.number }} | StayHub{% endblock %}
 {% block extra_style %}
 <style>
   @media print {
@@ -27,7 +27,7 @@
     </div>
     <div class="text-right">
       <p class="text-xl font-bold uppercase tracking-wider">Invoice</p>
-      <p class="font-mono">#{{ invoice.pk }}</p>
+      <p class="font-mono">{{ invoice.number }}</p>
       <p class="text-sm text-on-surface-variant">Issued {{ invoice.issue_date|date:"j M Y" }}</p>
       <span class="badge {% if invoice.status == 'paid' %}badge-success{% elif invoice.status == 'partial' %}badge-warning{% elif invoice.status == 'void' %}badge-error{% else %}badge-outline{% endif %}">{{ invoice.get_status_display }}</span>
     </div>
@@ -41,7 +41,7 @@
     </div>
     <div class="sm:text-right">
       <p class="text-xs uppercase text-on-surface-variant">Stay</p>
-      <p>Reservation #{{ reservation.pk }} · {% for r in rooms %}Room {{ r.room_number }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      <p>Booking {{ reservation.reference }} · {% for r in rooms %}Room {{ r.room_number }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
       <p>{{ reservation.check_in|date:"D j M Y" }} – {{ reservation.check_out|date:"D j M Y" }}</p>
     </div>
   </section>

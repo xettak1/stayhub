@@ -54,7 +54,7 @@
     <p class="text-xs text-on-surface-variant mb-3">The guest paid more than their bill (they left early, changed rooms or cancelled). Online payments usually go back through Paystack on their own; what's listed here still needs paying back. Choose Paystack to send it to the card or MoMo that paid, or record a cash or bank refund. The guest gets a refund receipt.</p>
     {% for inv in refunds_owed %}
     <div class="py-2 border-b border-outline-variant/15 flex flex-wrap items-center justify-between gap-3 text-sm">
-      <div><a class="text-primary font-semibold" href="{% url 'invoice_folio' invoice_id=inv.pk %}">Invoice #{{ inv.pk }}</a> · {{ inv.reservation.guest.guest_name }} · {{ inv.get_status_display }}{% if inv.paystack %} · <span class="text-xs">GH₵{{ inv.paystack|floatformat:2|intcomma }} can go back through Paystack</span>{% endif %}</div>
+      <div><a class="text-primary font-semibold" href="{% url 'invoice_folio' invoice_id=inv.pk %}">{{ inv.number }}</a> · {{ inv.reservation.guest.guest_name }} · {{ inv.get_status_display }}{% if inv.paystack %} · <span class="text-xs">GH₵{{ inv.paystack|floatformat:2|intcomma }} can go back through Paystack</span>{% endif %}</div>
       <div class="flex items-center gap-3"><strong>GH₵{{ inv.credit|floatformat:2|intcomma }}</strong>
         {% if "billing" in duties %}<button class="btn btn-primary btn-sm" data-open-refund data-invoice="{{ inv.pk }}" data-guest="{{ inv.reservation.guest.guest_name }}" data-amount="{{ inv.credit|floatformat:2 }}" data-paystack="{{ inv.paystack|default:0|floatformat:2 }}">Refund</button>{% endif %}</div>
     </div>
@@ -74,7 +74,7 @@
         <tbody class="divide-y divide-outline-variant/10">
           {% for inv in open_invoices %}
           <tr>
-            <td class="py-3"><a class="text-primary font-semibold" href="{% url 'reservation_detail' reservation_id=inv.reservation_id %}">#{{ inv.pk }}</a>
+            <td class="py-3"><a class="text-primary font-semibold" href="{% url 'reservation_detail' reservation_id=inv.reservation_id %}">{{ inv.number }}</a>
               <p class="text-[10px]"><span class="badge {% if inv.status == 'partial' %}badge-warning{% else %}badge-error{% endif %}">{{ inv.get_status_display }}</span></p></td>
             <td class="py-3">{{ inv.reservation.guest.guest_name|default:"-" }}</td>
             <td class="py-3 text-xs text-on-surface-variant">{{ inv.reservation.check_in|date:"j M" }} – {{ inv.reservation.check_out|date:"j M" }}<br>{{ inv.reservation.get_status_display }}</td>
@@ -100,7 +100,7 @@
       {% for p in recent_payments %}
       <div class="flex items-center justify-between py-2 border-b border-outline-variant/15 text-sm">
         <div><p class="font-medium">{% if p.is_refund %}Refund GH₵{{ p.amount|floatformat:2|cut:"-"|intcomma }}{% else %}GH₵{{ p.amount|floatformat:2|intcomma }}{% endif %} · {{ p.get_method_display }}</p>
-          <p class="text-xs text-on-surface-variant">Invoice #{{ p.invoice_id }} · {{ p.invoice.reservation.guest.guest_name|default:"-" }} · {{ p.payment_date|naturaltime }}</p></div>
+          <p class="text-xs text-on-surface-variant">{{ p.invoice.number }} · {{ p.invoice.reservation.guest.guest_name|default:"-" }} · {{ p.payment_date|naturaltime }}</p></div>
         <div class="flex items-center gap-2">
           <span class="badge {% if p.status == 'success' %}badge-success{% elif p.status == 'failed' %}badge-error{% else %}badge-warning{% endif %} text-[10px]">{{ p.get_status_display }}</span>
           {% if p.status == 'success' %}<a class="text-xs text-primary font-semibold" href="{% url 'receipt' payment_id=p.pk %}">Receipt</a>{% endif %}
