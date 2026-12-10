@@ -1,22 +1,32 @@
 {% extends "frontend/base.html" %}
 {% load humanize %}
-{% block title %}StayHub | Housekeeping{% endblock %}
+{% block title %}StayHub | {% if "housekeeping_status" in duties %}Housekeeping{% else %}Repairs{% endif %}{% endblock %}
 {% block body_class %}bg-background text-on-surface pb-20{% endblock %}
 {% block live %}refresh{% endblock %}
 {% block content %}
 {% include "frontend/components/_staff_sidebar.html" %}
+{% if "housekeeping_status" in duties %}
 {% include "frontend/components/_staff_topbar.html" with title="Housekeeping" subtitle="Rooms · Cleaning & repairs" icon="cleaning_services" %}
+{% else %}
+{% include "frontend/components/_staff_topbar.html" with title="Repairs" subtitle="Maintenance tasks" icon="build" %}
+{% endif %}
 
 <main class="pt-20 pb-8 px-4 max-w-6xl mx-auto md:ml-[260px]">
   <section class="mb-6">
     <h2 class="font-headline-lg text-headline-lg text-on-surface font-bold">Today's rounds</h2>
+    {% if "housekeeping_status" in duties %}
     <p class="text-on-surface-variant">Clean, inspect, and report anything broken. Rooms with a guest arriving today come first.</p>
+    {% else %}
+    <p class="text-on-surface-variant">Fix what's been reported, update each task as you go, and report anything else you find broken.</p>
+    {% endif %}
   </section>
 
   <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+    {% if "housekeeping_status" in duties %}
     <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">To clean</p><p class="text-2xl font-bold {% if to_clean %}text-error{% endif %}">{{ to_clean|length }}</p></div>
     <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">To inspect</p><p class="text-2xl font-bold">{{ to_inspect|length }}</p></div>
     <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">Ready to sell</p><p class="text-2xl font-bold text-emerald-700">{{ ready_count }}</p></div>
+    {% endif %}
     <div class="card p-4"><p class="text-xs text-on-surface-variant uppercase tracking-wider">Open repairs</p><p class="text-2xl font-bold {% if open_task_count %}text-amber-600{% endif %}">{{ open_task_count }}</p></div>
   </section>
 
@@ -66,14 +76,26 @@
   {% if "maintenance" in duties %}
   <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
     <div class="card p-5 lg:col-span-2">
-      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-3">Repairs</h3>
+      <h3 class="font-headline-md text-headline-md text-primary font-bold mb-1">{% if coordinator %}Repairs{% else %}My jobs{% endif %}</h3>
+      <p class="text-xs text-on-surface-variant mb-3">{% if coordinator %}Give each job to a worker; they're notified straight away. When a job from a guest complaint is fixed, the complaint closes and the guest is told.{% else %}Jobs housekeeping has given you. Tap Start when you begin and Fixed when it's done.{% endif %}</p>
       {% for task in tasks %}
-      <div class="flex items-start justify-between gap-3 py-2 border-b border-outline-variant/15">
-        <div>
+      <div class="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3 py-3 border-b border-outline-variant/15">
+        <div class="min-w-0">
           <p class="font-semibold">Room {{ task.room.room_number }}
-            <span class="badge {% if task.status == 'OPEN' %}badge-error{% elif task.status == 'IN_PROGRESS' %}badge-warning{% else %}badge-success{% endif %} text-[10px] ml-1">{{ task.get_status_display }}</span></p>
-          <p class="text-sm">{{ task.issue }}</p>
-          <p class="text-xs text-on-surface-variant">Reported {{ task.report_date|naturalday }}{% if task.staff %} by {{ task.staff.get_full_name|default:task.staff.username }}{% endif %}</p>
+            <span class="badge {% if task.status == 'OPEN' %}badge-error{% elif task.status == 'IN_PROGRESS' %}badge-warning{% else %}badge-success{% endif %} text-[10px] ml-1">{{ task.get_status_display }}</span>
+            {% if "Guest complaint" in task.issue %}<span class="badge badge-primary text-[10px] ml-1">Guest waiting</span>{% endif %}</p>
+          <p class="text-sm break-words">{{ task.issue }}</p>
+          <p class="text-xs text-on-surface-variant">Reported {{ task.report_date|naturalday }}{% if task.staff %} by {{ task.staff.staff_name|default:task.staff.username }}{% endif %}
+            · {% if task.assigned_to %}<span class="text-on-surface font-semibold">With {{ task.assigned_to.staff_name|default:task.assigned_to.username }}</span>{% else %}<span class="text-error font-semibold">Not given to anyone</span>{% endif %}</p>
+          {% if coordinator and workers and task.status != 'RESOLVED' %}
+          <label class="sr-only" for="assign-{{ task.pk }}">Give to</label>
+          <select id="assign-{{ task.pk }}" class="select h-9 text-sm mt-2 max-w-xs" data-assign="{{ task.pk }}">
+            <option value="">{% if task.assigned_to %}Reassign to…{% else %}Give to…{% endif %}</option>
+            {% for worker, label in workers %}<option value="{{ worker.pk }}">{{ label }} · {{ worker.open_jobs }} job{{ worker.open_jobs|pluralize }}</option>{% endfor %}
+          </select>
+          {% elif coordinator and not workers %}
+          <p class="text-xs text-on-surface-variant mt-1">No workers at this hotel yet. Ask the manager to add labourers.</p>
+          {% endif %}
         </div>
         <div class="shrink-0">
           {% if task.status == 'OPEN' %}
@@ -85,7 +107,7 @@
           {% endif %}
         </div>
       </div>
-      {% empty %}<p class="text-sm text-on-surface-variant">No open repairs.</p>{% endfor %}
+      {% empty %}<p class="text-sm text-on-surface-variant">{% if coordinator %}No open repairs.{% else %}No jobs for you right now.{% endif %}</p>{% endfor %}
     </div>
 
     <div class="card p-5">
@@ -129,6 +151,15 @@
       StayHub.Toast.success(d.detail);
       setTimeout(function () { window.location.reload(); }, 600);
     }).catch(function (err) { StayHub.Toast.error(err.message); btn.disabled = false; });
+  });
+  document.querySelectorAll('[data-assign]').forEach(function (select) {
+    select.addEventListener('change', function () {
+      if (!select.value) return;
+      select.disabled = true;
+      StaffAction.post('{% url "staff_maintenance_assign" %}', { task_id: select.getAttribute('data-assign'), worker_id: select.value })
+        .then(function (d) { StayHub.Toast.success(d.detail); setTimeout(function () { window.location.reload(); }, 600); })
+        .catch(function (err) { StayHub.Toast.error(err.message); select.disabled = false; select.value = ''; });
+    });
   });
 })();
 </script>

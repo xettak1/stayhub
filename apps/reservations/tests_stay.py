@@ -375,6 +375,84 @@ class GuestPagesTests(StayBase):
         self.assertEqual(desk_try.status_code, 403)
 
 
+class LabourerTests(StayBase):
+    def test_labourer_signs_in_to_repairs_not_the_guest_side(self):
+        Staff.objects.create_user(username="lab@a.test", email="lab@a.test", password="Passw0rd!x",
+                                  staff_name="Kwame", role="labourer", hotel=self.hotel)
+        client = Client()
+        login = client.post(reverse("api_login"), content_type="application/json",
+                            data=json.dumps({"email": "lab@a.test", "password": "Passw0rd!x", "staff_login": True}))
+        self.assertEqual(login.json()["redirect_url"], reverse("housekeeping_dashboard"))
+        page = client.get(reverse("housekeeping_dashboard"))
+        self.assertContains(page, "Maintenance tasks")
+        self.assertNotContains(page, "To clean")
+        self.assertRedirects(client.get(reverse("guest_home")), reverse("housekeeping_dashboard"),
+                             fetch_redirect_response=False)
+        # Repairs yes, cleaning status no
+        self.assertEqual(client.post(reverse("staff_housekeeping_update"), content_type="application/json",
+                                     data=json.dumps({"room_id": self.r101.pk, "status": "CLEAN"})).status_code, 403)
+        report = client.post(reverse("staff_maintenance_report"), content_type="application/json",
+                             data=json.dumps({"room_id": self.r101.pk, "issue": "Loose door handle"}))
+        self.assertIn(report.status_code, (200, 201), report.content)
+
+    def test_labourer_is_alerted_to_repairs_from_complaints(self):
+        labourer = self.staff("labourer")
+        resv = self.book(self.r101, day(0, 1), day(2), S.CHECKED_IN)
+        complaint = complaints.file_complaint(resv, "broken", "Wardrobe door fell off")
+        complaints.respond(complaint, Complaint.Status.IN_PROGRESS, "Sending someone", self.staff("receptionist"),
+                           send_to_maintenance=True)
+        self.assertIn("Repair needed in room 101", labourer.notifications.get().message)
+
+    def test_housekeeping_gives_out_the_job_and_fixing_it_resolves_the_complaint(self):
+        keeper, desk = self.staff("housekeeping"), self.staff("receptionist")
+        plumber = Staff.objects.create_user(username="plumber@a.test", email="plumber@a.test", password="Passw0rd!x",
+                                            staff_name="Plumber Yaw", role="labourer", hotel=self.hotel)
+        other = Staff.objects.create_user(username="sparky@a.test", email="sparky@a.test", password="Passw0rd!x",
+                                          staff_name="Electrician Esi", role="labourer", hotel=self.hotel)
+        resv = self.book(self.r101, day(0, 1), day(2), S.CHECKED_IN)
+        complaint = complaints.file_complaint(resv, "broken", "Shower has no hot water")
+        complaints.respond(complaint, Complaint.Status.IN_PROGRESS, "Sending a plumber", desk, send_to_maintenance=True)
+        complaint.refresh_from_db()
+        task = complaint.maintenance
+
+        def call(user, name, payload):
+            client = Client()
+            client.force_login(user)
+            return client.post(reverse(name), data=json.dumps(payload), content_type="application/json")
+
+        # Workers can't give out jobs, or work on jobs that aren't theirs
+        self.assertEqual(call(plumber, "staff_maintenance_assign", {"task_id": task.pk, "worker_id": plumber.pk}).status_code, 403)
+        self.assertEqual(call(plumber, "staff_maintenance_update", {"task_id": task.pk, "status": "IN_PROGRESS"}).status_code, 403)
+
+        response = call(keeper, "staff_maintenance_assign", {"task_id": task.pk, "worker_id": plumber.pk})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("New job: room 101", plumber.notifications.order_by("-pk").first().message)
+        self.assertEqual(call(other, "staff_maintenance_update", {"task_id": task.pk, "status": "IN_PROGRESS"}).status_code, 403)
+
+        # The plumber sees only their job
+        plumber_client = Client()
+        plumber_client.force_login(plumber)
+        board = plumber_client.get(reverse("housekeeping_dashboard"))
+        self.assertContains(board, "My jobs")
+        self.assertContains(board, "Shower has no hot water")
+        other_client = Client()
+        other_client.force_login(other)
+        self.assertNotContains(other_client.get(reverse("housekeeping_dashboard")), "Shower has no hot water")
+
+        self.assertEqual(call(plumber, "staff_maintenance_update", {"task_id": task.pk, "status": "IN_PROGRESS"}).status_code, 200)
+        self.assertEqual(call(plumber, "staff_maintenance_update", {"task_id": task.pk, "status": "RESOLVED"}).status_code, 200)
+
+        complaint.refresh_from_db()
+        self.assertEqual(complaint.status, Complaint.Status.RESOLVED)
+        self.assertIsNotNone(complaint.resolved_at)
+        self.assertIn("The repair is done", self.guest.notifications.order_by("-pk").first().message)
+        self.assertIn("finished the repair in room 101", keeper.notifications.order_by("-pk").first().message)
+        self.assertIn("complaint is resolved", desk.notifications.order_by("-pk").first().message)
+        # Only a manager signs it off
+        self.assertEqual(call(plumber, "staff_maintenance_update", {"task_id": task.pk, "status": "CLOSED"}).status_code, 403)
+        self.assertEqual(call(self.staff("manager"), "staff_maintenance_update", {"task_id": task.pk, "status": "CLOSED"}).status_code, 200)
+
+
 class LiveUpdateTests(StayBase):
     guest_client = GuestPagesTests.guest_client
 

@@ -106,7 +106,7 @@ def _staff_parts(user):
     if roles.can(user, roles.MAINTENANCE):
         parts.append(list(at_hotel(Maintenance.objects.filter(
             Q(status__in=Maintenance.ACTIVE_STATUSES) | Q(report_date__gte=recent.date())), "room__hotel_id")
-            .order_by("pk").values_list("pk", "status", "staff_id")))
+            .order_by("pk").values_list("pk", "status", "staff_id", "assigned_to_id")))
     if roles.can(user, roles.GUEST_CARE):
         parts.append(list(at_hotel(Complaint.objects.filter(
             ~Q(status=Complaint.Status.RESOLVED) | Q(resolved_at__gte=recent)))

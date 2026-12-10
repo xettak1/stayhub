@@ -67,6 +67,7 @@ urlpatterns = [
     path("staff-api/housekeeping/update/", views.staff_housekeeping_update, name="staff_housekeeping_update"),
     path("staff-api/maintenance/update/", views.staff_maintenance_update, name="staff_maintenance_update"),
     path("staff-api/maintenance/report/", views.staff_maintenance_report, name="staff_maintenance_report"),
+    path("staff-api/maintenance/assign/", views.staff_maintenance_assign, name="staff_maintenance_assign"),
     path("staff-api/assign-room/", views.staff_assign_room, name="staff_assign_room"),
     path("staff-api/cancel-reservation/", views.staff_cancel_reservation, name="staff_cancel_reservation"),
     path("staff-api/guests/search/", views.staff_guest_search, name="staff_guest_search"),
